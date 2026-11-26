@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import api from '../api/axios';
-import { User, AlignLeft, Image, Save, Check } from 'lucide-react';
+import { User, Image, Save, Upload } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const ProfileSettings = () => {
@@ -11,6 +11,28 @@ const ProfileSettings = () => {
   const [bio, setBio] = useState(user?.bio || '');
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+
+  const handleAvatarUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingAvatar(true);
+    const formData = new FormData();
+    formData.append('image', file);
+
+    try {
+      const { data } = await api.post('/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      setAvatarUrl(data.url);
+      toast.success('Avatar uploaded!');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to upload avatar image');
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -50,7 +72,7 @@ const ProfileSettings = () => {
 
       <div className="settings-card">
         <form onSubmit={handleSubmit} className="settings-form">
-          {/* Avatar Preview & URL */}
+          {/* Avatar Preview & URL / File Upload */}
           <div className="form-group avatar-settings-group">
             <label className="form-label">Profile Avatar</label>
             <div className="avatar-preview-row">
@@ -71,18 +93,29 @@ const ProfileSettings = () => {
               </div>
 
               <div className="avatar-input-wrapper">
-                <div className="input-with-icon">
+                <div className="input-with-icon avatar-input-row">
                   <Image size={18} className="input-icon" />
                   <input
-                    type="url"
+                    type="text"
                     className="form-input"
-                    placeholder="https://images.unsplash.com/photo-..."
+                    placeholder="https://images.unsplash.com/... or upload"
                     value={avatarUrl}
                     onChange={(e) => setAvatarUrl(e.target.value)}
                   />
+                  <label className="btn btn-secondary btn-sm btn-upload-label" title="Upload local image">
+                    <Upload size={14} className="icon-mr" />
+                    {isUploadingAvatar ? '...' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={handleAvatarUpload}
+                      disabled={isUploadingAvatar}
+                    />
+                  </label>
                 </div>
                 <span className="form-hint">
-                  Provide a direct URL to an avatar image (e.g. Unsplash or GitHub avatar)
+                  Upload an image from your computer or enter an external image URL.
                 </span>
               </div>
             </div>

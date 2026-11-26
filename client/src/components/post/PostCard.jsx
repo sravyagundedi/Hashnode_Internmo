@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, Clock, User } from 'lucide-react';
+import { Calendar, Clock, Heart } from 'lucide-react';
 import TagPill from './TagPill';
 
 // Calculate reading time (~200 words per minute)
@@ -27,6 +27,7 @@ const PostCard = ({ post }) => {
 
   const author = post.author || {};
   const readingTime = calculateReadingTime(post.content);
+  const likesCount = post.likes ? post.likes.length : 0;
 
   return (
     <article className="post-card">
@@ -84,14 +85,27 @@ const PostCard = ({ post }) => {
         {/* Excerpt */}
         {post.excerpt && <p className="post-card-excerpt">{post.excerpt}</p>}
 
-        {/* Tags */}
-        {post.tags && post.tags.length > 0 && (
-          <div className="post-card-tags">
-            {post.tags.map((tag) => (
-              <TagPill key={tag._id || tag.slug || tag} tag={tag} />
-            ))}
-          </div>
-        )}
+        {/* Bottom footer with tags and likes */}
+        <div className="post-card-footer">
+          {post.tags && post.tags.length > 0 ? (
+            <div className="post-card-tags">
+              {post.tags.map((tag) => (
+                <TagPill key={tag._id || tag.slug || tag} tag={tag} />
+              ))}
+            </div>
+          ) : (
+            <div></div>
+          )}
+
+          {likesCount > 0 && (
+            <div className="post-card-reactions">
+              <span className="card-likes-count">
+                <Heart size={14} className="fill-heart icon-mr" />
+                {likesCount}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
     </article>
   );

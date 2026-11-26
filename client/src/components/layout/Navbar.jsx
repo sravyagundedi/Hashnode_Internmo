@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
+import { useSocket } from '../../hooks/useSocket';
 import {
   Edit3,
   Moon,
@@ -12,17 +13,26 @@ import {
   LayoutDashboard,
   LogOut,
   Hash,
-  Compass
+  Compass,
+  Bell,
+  Heart,
+  MessageSquare,
+  Check
 } from 'lucide-react';
 
 const Navbar = () => {
   const { user, status, logout } = useAuth();
+  const { notifications, unreadCount, markAsRead, markAllAsRead } = useSocket();
   const navigate = useNavigate();
   const location = useLocation();
+
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light');
+
   const dropdownRef = useRef(null);
+  const notifRef = useRef(null);
 
   // Sync theme
   useEffect(() => {
@@ -30,11 +40,14 @@ const Navbar = () => {
     localStorage.setItem('theme', theme);
   }, [theme]);
 
-  // Close dropdown on outside click
+  // Close dropdowns on outside click
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setDropdownOpen(false);
+      }
+      if (notifRef.current && !notifRef.current.contains(event.target)) {
+        setNotifDropdownOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -44,6 +57,7 @@ const Navbar = () => {
   // Close menus on route navigation
   useEffect(() => {
     setDropdownOpen(false);
+    setNotifDropdownOpen(false);
     setMobileMenuOpen(false);
   }, [location.pathname]);
 
@@ -101,10 +115,78 @@ const Navbar = () => {
           {/* Authenticated Actions */}
           {isAuthenticated ? (
             <div className="auth-nav-group desktop-only">
+              {/* Write Button */}
               <Link to="/editor/new" className="btn btn-primary btn-sm write-btn">
                 <Edit3 size={16} className="icon-mr" />
                 Write
               </Link>
+
+              {/* Real-time Notifications Bell */}
+              <div className="notif-dropdown-wrapper" ref={notifRef}>
+                <button
+                  onClick={() => setNotifDropdownOpen((prev) => !prev)}
+                  className="nav-icon-btn notif-btn"
+                  aria-label="Realtime notifications"
+                  title="Notifications"
+                >
+                  <Bell size={18} />
+                  {unreadCount > 0 && (
+                    <span className="notif-badge">{unreadCount > 9 ? '9+' : unreadCount}</span>
+                  )}
+                </button>
+
+                {notifDropdownOpen && (
+                  <div className="notif-menu">
+                    <div className="notif-menu-header">
+                      <h4 className="notif-menu-title">Notifications</h4>
+                      {unreadCount > 0 && (
+                        <button
+                          onClick={markAllAsRead}
+                          className="mark-all-read-btn"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="notif-list">
+                      {notifications.length === 0 ? (
+                        <p className="empty-notif-msg">No notifications yet</p>
+                      ) : (
+                        notifications.slice(0, 10).map((n) => (
+                          <Link
+                            key={n._id}
+                            to={`/post/${n.post?.slug || ''}`}
+                            onClick={() => markAsRead(n._id)}
+                            className={`notif-item ${!n.read ? 'unread' : ''}`}
+                          >
+                            <div className="notif-item-icon">
+                              {n.type === 'like' ? (
+                                <Heart size={16} className="notif-icon-like" />
+                              ) : (
+                                <MessageSquare size={16} className="notif-icon-comment" />
+                              )}
+                            </div>
+                            <div className="notif-item-content">
+                              <p className="notif-item-text">
+                                <strong>{n.sender?.name || 'Someone'}</strong>{' '}
+                                {n.type === 'like' ? 'liked' : 'commented on'}{' '}
+                                <span>"{n.post?.title || 'your article'}"</span>
+                              </p>
+                              <span className="notif-item-time">
+                                {new Date(n.createdAt).toLocaleDateString('en-US', {
+                                  month: 'short',
+                                  day: 'numeric'
+                                })}
+                              </span>
+                            </div>
+                          </Link>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* Avatar & User Dropdown */}
               <div className="profile-dropdown-wrapper" ref={dropdownRef}>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import { useAuth } from '../hooks/useAuth';
@@ -10,17 +10,15 @@ import {
   Save,
   Send,
   Image,
-  Tag as TagIcon,
+  Upload,
   X,
-  AlertCircle,
   Eye,
-  Edit2,
-  Check
+  Edit2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const PostEditor = () => {
-  const { id } = useParams(); // If id exists, Edit mode; else Create mode
+  const { id } = useParams();
   const isEditMode = Boolean(id);
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -28,8 +26,8 @@ const PostEditor = () => {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [coverImage, setCoverImage] = useState('');
-  const [tags, setTags] = useState([]); // array of strings
-  const [status, setStatus] = useState('draft'); // 'draft' | 'published'
+  const [tags, setTags] = useState([]);
+  const [status, setStatus] = useState('draft');
 
   // Tag input state
   const [tagInput, setTagInput] = useState('');
@@ -39,8 +37,9 @@ const PostEditor = () => {
   // UI state
   const [isLoading, setIsLoading] = useState(isEditMode);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
   const [showCoverInput, setShowCoverInput] = useState(false);
-  const [activeMobileView, setActiveMobileView] = useState('split'); // 'editor' | 'preview' | 'split'
+  const [activeMobileView, setActiveMobileView] = useState('split');
   const [isDirty, setIsDirty] = useState(false);
 
   // Fetch all existing tags for suggestions
@@ -103,6 +102,30 @@ const PostEditor = () => {
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isDirty]);
+
+  // File upload for cover image
+  const handleCoverUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingCover(true);
+    const formData = new FormData();
+    formData.append('image', file);
+
+    try {
+      const { data } = await api.post('/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      setCoverImage(data.url);
+      setShowCoverInput(true);
+      setIsDirty(true);
+      toast.success('Cover image uploaded!');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to upload cover image');
+    } finally {
+      setIsUploadingCover(false);
+    }
+  };
 
   // Tag input autocomplete
   const handleTagInputChange = (val) => {
@@ -259,31 +282,56 @@ const PostEditor = () => {
           autoFocus
         />
 
-        {/* Cover Image Toggle & Input */}
+        {/* Cover Image URL / File Upload */}
         <div className="editor-cover-section">
           {!showCoverInput && !coverImage ? (
-            <button
-              type="button"
-              onClick={() => setShowCoverInput(true)}
-              className="btn-add-cover"
-            >
-              <Image size={15} className="icon-mr" />
-              Add Cover Image URL
-            </button>
+            <div className="cover-action-buttons">
+              <button
+                type="button"
+                onClick={() => setShowCoverInput(true)}
+                className="btn-add-cover"
+              >
+                <Image size={15} className="icon-mr" />
+                Add Cover Image URL
+              </button>
+
+              <label className="btn-add-cover btn-upload-label">
+                <Upload size={15} className="icon-mr" />
+                {isUploadingCover ? 'Uploading...' : 'Upload Image File'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={handleCoverUpload}
+                  disabled={isUploadingCover}
+                />
+              </label>
+            </div>
           ) : (
             <div className="cover-input-box">
               <div className="input-with-icon cover-input-row">
                 <Image size={17} className="input-icon" />
                 <input
-                  type="url"
+                  type="text"
                   className="form-input"
-                  placeholder="Paste cover image URL (e.g. Unsplash URL)..."
+                  placeholder="Paste image URL or upload below..."
                   value={coverImage}
                   onChange={(e) => {
                     setCoverImage(e.target.value);
                     setIsDirty(true);
                   }}
                 />
+                <label className="btn btn-secondary btn-sm btn-upload-label" title="Upload local image">
+                  <Upload size={14} className="icon-mr" />
+                  {isUploadingCover ? '...' : 'Upload'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={handleCoverUpload}
+                    disabled={isUploadingCover}
+                  />
+                </label>
                 <button
                   type="button"
                   onClick={() => {

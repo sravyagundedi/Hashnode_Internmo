@@ -3,16 +3,16 @@ const mongoose = require('mongoose');
 const stripMarkdown = (markdown) => {
   if (!markdown) return '';
   return markdown
-    .replace(/!\[.*?\]\(.*?\)/g, '') // remove images
-    .replace(/\[(.*?)\]\(.*?\)/g, '$1') // replace links with link text
-    .replace(/#{1,6}\s+/g, '') // remove headings
-    .replace(/(\*\*|__)(.*?)\1/g, '$2') // bold
-    .replace(/(\*|_)(.*?)\1/g, '$2') // italic
-    .replace(/`{3}[\s\S]*?`{3}/g, '') // code blocks
-    .replace(/`(.+?)`/g, '$1') // inline code
-    .replace(/>\s+/g, '') // blockquotes
-    .replace(/[-*+]\s+/g, '') // list bullets
-    .replace(/\n+/g, ' ') // collapse newlines
+    .replace(/!\[.*?\]\(.*?\)/g, '')
+    .replace(/\[(.*?)\]\(.*?\)/g, '$1')
+    .replace(/#{1,6}\s+/g, '')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/(\*|_)(.*?)\1/g, '$2')
+    .replace(/`{3}[\s\S]*?`{3}/g, '')
+    .replace(/`(.+?)`/g, '$1')
+    .replace(/>\s+/g, '')
+    .replace(/[-*+]\s+/g, '')
+    .replace(/\n+/g, ' ')
     .trim();
 };
 
@@ -58,12 +58,24 @@ const postSchema = new mongoose.Schema(
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Tag'
       }
+    ],
+    likes: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+      }
     ]
   },
   {
-    timestamps: true
+    timestamps: true,
+    toJSON: { virtuals: true },
+    toObject: { virtuals: true }
   }
 );
+
+postSchema.virtual('likesCount').get(function () {
+  return this.likes ? this.likes.length : 0;
+});
 
 // Auto-generate excerpt if not provided or empty
 postSchema.pre('validate', function (next) {

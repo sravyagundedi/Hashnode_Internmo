@@ -1,13 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { useSocket } from '../hooks/useSocket';
 import api from '../api/axios';
 import MarkdownPreview from '../components/editor/MarkdownPreview';
 import TagPill from '../components/post/TagPill';
+import CommentSection from '../components/post/CommentSection';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import ErrorMessage from '../components/common/ErrorMessage';
 import ConfirmModal from '../components/common/ConfirmModal';
-import { Calendar, Clock, Edit3, Trash2, ArrowLeft } from 'lucide-react';
+import {
+  Calendar,
+  Clock,
+  Edit3,
+  Trash2,
+  ArrowLeft,
+  Heart,
+  MessageSquare,
+  Users
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const calculateReadingTime = (content) => {
@@ -29,12 +40,21 @@ const formatDate = (dateString) => {
 
 const PostDetail = () => {
   const { slug } = useParams();
-  const { user } = useAuth();
+  const { user, status } = useAuth();
+  const { socket } = useSocket();
   const navigate = useNavigate();
 
   const [post, setPost] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  // Real-time metrics
+  const [likesCount, setLikesCount] = useState(0);
+  const [hasLiked, setHasLiked] = useState(false);
+  const [activeReaders, setActiveReaders] = useState(1);
+  const [isLiking, setIsLiking] = useState(false);
+
+  // Modal
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -47,6 +67,15 @@ const PostDetail = () => {
         const { data } = await api.get(`/posts/${slug}`);
         if (isMounted) {
           setPost(data);
+          const initialLikes = data.likes || [];
+          setLikesCount(initialLikes.length);
+          if (user?._id) {
+            setHasLiked(
+              initialLikes.some(
+                (likeId) => (likeId._id ? likeId._id.toString() : likeId.toString()) === user._id.toString()
+              )
+            );
+          }
         }
       } catch (err) {
         if (isMounted) {
@@ -65,7 +94,68 @@ const PostDetail = () => {
     return () => {
       isMounted = false;
     };
-  }, [slug]);
+  }, [slug, user?._id]);
+
+  // Real-time socket: active readers and likes
+  useEffect(() => {
+    if (!socket || !post?._id) return;
+
+    // Join room & notify presence
+    socket.emit('post:join', post._id);
+
+    const handleReadersCount = ({ postId, count }) => {
+      if (postId === post._id) {
+        setActiveReaders(Math.max(1, count));
+      }
+    };
+
+    const handlePostLiked = ({ postId, likesCount: newCount, userId, hasLiked: userHasLiked }) => {
+      if (postId === post._id) {
+        setLikesCount(newCount);
+        if (user && user._id.toString() === userId.toString()) {
+          setHasLiked(userHasLiked);
+        }
+      }
+    };
+
+    socket.on('readers:count', handleReadersCount);
+    socket.on('post:liked', handlePostLiked);
+
+    return () => {
+      socket.emit('post:leave', post._id);
+      socket.off('readers:count', handleReadersCount);
+      socket.off('post:liked', handlePostLiked);
+    };
+  }, [socket, post?._id, user]);
+
+  const handleToggleLike = async () => {
+    if (status !== 'authenticated') {
+      toast.error('Please log in to like this article');
+      return;
+    }
+    if (isLiking || !post) return;
+
+    setIsLiking(true);
+    // Optimistic update
+    const previousHasLiked = hasLiked;
+    const previousLikesCount = likesCount;
+
+    setHasLiked(!previousHasLiked);
+    setLikesCount(previousHasLiked ? likesCount - 1 : likesCount + 1);
+
+    try {
+      const { data } = await api.post(`/posts/${post._id}/like`);
+      setLikesCount(data.likesCount);
+      setHasLiked(data.hasLiked);
+    } catch (err) {
+      // Revert on error
+      setHasLiked(previousHasLiked);
+      setLikesCount(previousLikesCount);
+      toast.error(err.response?.data?.message || 'Failed to update reaction');
+    } finally {
+      setIsLiking(false);
+    }
+  };
 
   const handleDelete = async () => {
     if (!post) return;
@@ -105,12 +195,22 @@ const PostDetail = () => {
 
   return (
     <article className="post-detail-container">
-      {/* Back button */}
-      <div className="post-detail-nav">
+      {/* Back button & live active readers indicator */}
+      <div className="post-detail-top-bar">
         <Link to="/" className="back-link">
           <ArrowLeft size={16} className="icon-mr" />
           Back to articles
         </Link>
+
+        {post.status === 'published' && (
+          <div className="live-readers-indicator" title="Active readers viewing right now">
+            <span className="live-pulse-dot"></span>
+            <Users size={14} className="icon-mr" />
+            <span>
+              {activeReaders} {activeReaders === 1 ? 'developer' : 'developers'} reading now
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Draft banner if post is draft */}
@@ -204,6 +304,23 @@ const PostDetail = () => {
         <MarkdownPreview content={post.content} />
       </main>
 
+      {/* Floating or Inline Interactive Action Bar (Like / Comment jump) */}
+      <div className="article-interaction-bar">
+        <button
+          onClick={handleToggleLike}
+          className={`interaction-btn like-btn ${hasLiked ? 'liked' : ''}`}
+          aria-label={hasLiked ? 'Unlike article' : 'Like article'}
+        >
+          <Heart size={20} className={`interaction-icon ${hasLiked ? 'fill-current' : ''}`} />
+          <span className="interaction-count">{likesCount}</span>
+        </button>
+
+        <a href="#comments" className="interaction-btn comment-jump-btn">
+          <MessageSquare size={19} className="interaction-icon" />
+          <span>Discussion</span>
+        </a>
+      </div>
+
       {/* Author Bio Card at footer */}
       {author.name && (
         <section className="post-author-footer-card">
@@ -225,6 +342,9 @@ const PostDetail = () => {
           </div>
         </section>
       )}
+
+      {/* Real-time Comments & Discussion Section */}
+      <CommentSection postId={post._id} postAuthorId={author._id} />
 
       {/* Delete Confirmation Modal */}
       <ConfirmModal

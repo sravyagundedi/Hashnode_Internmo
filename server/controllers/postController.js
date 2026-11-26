@@ -14,7 +14,6 @@ const resolveTagIds = async (tagsInput) => {
       name = item.trim();
     } else if (typeof item === 'object') {
       if (item._id && !item.name) {
-        // Already an ID
         tagIds.push(item._id);
         continue;
       }
@@ -38,16 +37,15 @@ const resolveTagIds = async (tagsInput) => {
     tagIds.push(tag._id);
   }
 
-  // Deduplicate
   return [...new Set(tagIds.map((id) => id.toString()))];
 };
 
-// @desc    Get published posts (public, search, filter by tag)
+// @desc    Get published posts (public, search, filter by tag, pagination)
 // @route   GET /api/posts
 // @access  Public
 const getPosts = async (req, res, next) => {
   try {
-    const { search, tag } = req.query;
+    const { search, tag, page, limit } = req.query;
     const query = { status: 'published' };
 
     // Search by title (case-insensitive)
@@ -61,16 +59,22 @@ const getPosts = async (req, res, next) => {
       if (foundTag) {
         query.tags = foundTag._id;
       } else {
-        // Tag doesn't exist, return empty result
         return res.json([]);
       }
     }
 
-    const posts = await Post.find(query)
+    let postQuery = Post.find(query)
       .sort({ createdAt: -1 })
       .populate('author', 'name avatarUrl bio')
       .populate('tags', 'name slug');
 
+    if (page && limit) {
+      const pageNum = parseInt(page, 10) || 1;
+      const limitNum = parseInt(limit, 10) || 10;
+      postQuery = postQuery.skip((pageNum - 1) * limitNum).limit(limitNum);
+    }
+
+    const posts = await postQuery;
     return res.json(posts);
   } catch (error) {
     next(error);
@@ -172,8 +176,13 @@ const createPost = async (req, res, next) => {
     });
 
     const populatedPost = await Post.findById(post._id)
-      .populate('author', 'name avatarUrl')
+      .populate('author', 'name avatarUrl bio')
       .populate('tags', 'name slug');
+
+    // Real-time broadcast when an article is published
+    if (req.io && post.status === 'published') {
+      req.io.emit('feed:new_post', populatedPost);
+    }
 
     return res.status(201).json(populatedPost);
   } catch (error) {
@@ -197,8 +206,8 @@ const updatePost = async (req, res, next) => {
     }
 
     const { title, content, tags, coverImage, status, excerpt } = req.body;
+    const wasPublishedBefore = post.status === 'published';
 
-    // Regenerate slug ONLY if title actually changes
     if (title && title.trim() && title.trim() !== post.title) {
       post.title = title.trim();
       post.slug = await generateUniqueSlug(Post, title.trim(), post._id);
@@ -227,8 +236,13 @@ const updatePost = async (req, res, next) => {
     await post.save();
 
     const updatedPost = await Post.findById(post._id)
-      .populate('author', 'name avatarUrl')
+      .populate('author', 'name avatarUrl bio')
       .populate('tags', 'name slug');
+
+    // Real-time broadcast if newly published
+    if (req.io && post.status === 'published' && !wasPublishedBefore) {
+      req.io.emit('feed:new_post', updatedPost);
+    }
 
     return res.json(updatedPost);
   } catch (error) {
@@ -251,9 +265,81 @@ const deletePost = async (req, res, next) => {
       return res.status(403).json({ message: 'Not authorized to delete this post' });
     }
 
+    const postId = post._id.toString();
     await post.deleteOne();
 
+    if (req.io) {
+      req.io.emit('feed:post_deleted', { postId });
+    }
+
     return res.json({ message: 'Post removed' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Toggle like / reaction on a post
+// @route   POST /api/posts/:id/like
+// @access  Private
+const toggleLikePost = async (req, res, next) => {
+  try {
+    const post = await Post.findById(req.params.id);
+    if (!post) {
+      return res.status(404).json({ message: 'Post not found' });
+    }
+
+    const userId = req.user._id.toString();
+    const existingIndex = (post.likes || []).findIndex((id) => id.toString() === userId);
+    let hasLiked = false;
+
+    if (existingIndex > -1) {
+      post.likes.splice(existingIndex, 1);
+      hasLiked = false;
+    } else {
+      if (!post.likes) post.likes = [];
+      post.likes.push(req.user._id);
+      hasLiked = true;
+
+      // Real-time notification if liked by someone else
+      if (post.author.toString() !== userId) {
+        try {
+          const Notification = require('../models/Notification');
+          const notification = await Notification.create({
+            recipient: post.author,
+            sender: req.user._id,
+            type: 'like',
+            post: post._id
+          });
+
+          const populatedNotification = await Notification.findById(notification._id)
+            .populate('sender', 'name avatarUrl')
+            .populate('post', 'title slug');
+
+          if (req.io) {
+            req.io
+              .to(`user:${post.author.toString()}`)
+              .emit('notification:new', populatedNotification);
+          }
+        } catch (notifErr) {
+          console.error('Notification creation failed:', notifErr.message);
+        }
+      }
+    }
+
+    await post.save();
+    const likesCount = post.likes.length;
+
+    // Real-time broadcast to all readers of this post
+    if (req.io) {
+      req.io.to(`post:${post._id}`).emit('post:liked', {
+        postId: post._id,
+        likesCount,
+        userId: req.user._id,
+        hasLiked
+      });
+    }
+
+    return res.json({ likesCount, hasLiked });
   } catch (error) {
     next(error);
   }
@@ -266,5 +352,6 @@ module.exports = {
   getPostById,
   createPost,
   updatePost,
-  deletePost
+  deletePost,
+  toggleLikePost
 };
