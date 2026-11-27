@@ -1,6 +1,7 @@
 const Comment = require('../models/Comment');
 const Post = require('../models/Post');
 const Notification = require('../models/Notification');
+const { recordActivity } = require('./activityController');
 
 // @desc    Get all comments for a post
 // @route   GET /api/posts/:postId/comments
@@ -48,6 +49,12 @@ const createComment = async (req, res, next) => {
     // Broadcast new comment to all users viewing this post in real time
     if (req.io) {
       req.io.to(`post:${postId}`).emit('comment:new', populatedComment);
+      recordActivity(req.io, {
+        type: 'comment_posted',
+        user: req.user._id,
+        post: post._id,
+        text: `commented on "${post.title}"`
+      });
     }
 
     // Send real-time notification to post author if commenter is not author

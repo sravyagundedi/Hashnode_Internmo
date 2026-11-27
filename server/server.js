@@ -15,6 +15,8 @@ const tagRoutes = require('./routes/tagRoutes');
 const userRoutes = require('./routes/userRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const uploadRoutes = require('./routes/uploadRoutes');
+const chatRoutes = require('./routes/chatRoutes');
+const activityRoutes = require('./routes/activityRoutes');
 const { deleteCommentRoute } = require('./routes/commentRoutes');
 const { protect } = require('./middleware/authMiddleware');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
@@ -32,12 +34,32 @@ const io = new Server(server, {
 
 // Realtime active readers tracking: Map<postId, Set<socketId>>
 const postReaders = new Map();
+// Online developers tracking: Map<socketId, { userId, name, avatarUrl }>
+const onlineUsers = new Map();
 
 io.on('connection', (socket) => {
   // User personal room for real-time notifications
   socket.on('user:join', (userId) => {
     if (userId) {
       socket.join(`user:${userId}`);
+    }
+  });
+
+  // Track online developers in community lounge
+  socket.on('user:online', (userData) => {
+    if (userData && userData.userId) {
+      onlineUsers.set(socket.id, {
+        userId: userData.userId,
+        name: userData.name || 'Developer',
+        avatarUrl: userData.avatarUrl || ''
+      });
+      const uniqueUsers = Array.from(
+        new Map(Array.from(onlineUsers.values()).map((u) => [u.userId, u])).values()
+      );
+      io.emit('online:users', {
+        count: uniqueUsers.length,
+        users: uniqueUsers
+      });
     }
   });
 
@@ -78,6 +100,15 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Real-time lounge chat typing indicator
+  socket.on('chat:typing', (data) => {
+    socket.broadcast.emit('chat:typing', data);
+  });
+
+  socket.on('chat:stop_typing', (data) => {
+    socket.broadcast.emit('chat:stop_typing', data);
+  });
+
   // Disconnect cleanup
   socket.on('disconnect', () => {
     for (const [postId, sockets] of postReaders.entries()) {
@@ -87,6 +118,17 @@ io.on('connection', (socket) => {
         io.to(`post:${postId}`).emit('readers:count', { postId, count });
         if (count === 0) postReaders.delete(postId);
       }
+    }
+
+    if (onlineUsers.has(socket.id)) {
+      onlineUsers.delete(socket.id);
+      const uniqueUsers = Array.from(
+        new Map(Array.from(onlineUsers.values()).map((u) => [u.userId, u])).values()
+      );
+      io.emit('online:users', {
+        count: uniqueUsers.length,
+        users: uniqueUsers
+      });
     }
   });
 });
@@ -157,7 +199,7 @@ app.use((req, res, next) => {
 // Rate limiting for auth routes
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  max: process.env.NODE_ENV === 'test' ? 1000 : 100,
   standardHeaders: true,
   legacyHeaders: false,
   message: { message: 'Too many requests from this IP, please try again after 15 minutes' }
@@ -170,6 +212,8 @@ app.use('/api/tags', tagRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/upload', uploadRoutes);
+app.use('/api/chat', chatRoutes);
+app.use('/api/activity', activityRoutes);
 app.delete('/api/comments/:id', protect, deleteCommentRoute);
 
 // Health check endpoint
@@ -185,18 +229,7 @@ const PORT = process.env.PORT || 5000;
 
 // Connect to DB and start listening if not in test environment
 if (process.env.NODE_ENV !== 'test') {
-  connectDB().then(async () => {
-    try {
-      const Post = require('./models/Post');
-      const count = await Post.countDocuments();
-      if (count === 0 && process.env.NODE_ENV !== 'production') {
-        const seedData = require('./seed');
-        await seedData();
-      }
-    } catch (e) {
-      console.warn('Initial data setup notice:', e.message);
-    }
-
+  connectDB().then(() => {
     server.listen(PORT, () => {
       console.log(`Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
     });

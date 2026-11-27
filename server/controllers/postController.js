@@ -2,6 +2,7 @@ const Post = require('../models/Post');
 const Tag = require('../models/Tag');
 const User = require('../models/User');
 const { slugify, generateUniqueSlug } = require('../utils/slugify');
+const { recordActivity } = require('./activityController');
 
 // Helper to resolve tag strings or objects to Tag ObjectIds
 const resolveTagIds = async (tagsInput) => {
@@ -186,6 +187,12 @@ const createPost = async (req, res, next) => {
     // Real-time broadcast when an article is published
     if (req.io && post.status === 'published') {
       req.io.emit('feed:new_post', populatedPost);
+      recordActivity(req.io, {
+        type: 'article_published',
+        user: req.user._id,
+        post: post._id,
+        text: `published "${post.title}"`
+      });
     }
 
     return res.status(201).json(populatedPost);
@@ -246,6 +253,12 @@ const updatePost = async (req, res, next) => {
     // Real-time broadcast if newly published
     if (req.io && post.status === 'published' && !wasPublishedBefore) {
       req.io.emit('feed:new_post', updatedPost);
+      recordActivity(req.io, {
+        type: 'article_published',
+        user: req.user._id,
+        post: post._id,
+        text: `published "${post.title}"`
+      });
     }
 
     return res.json(updatedPost);
@@ -341,6 +354,15 @@ const toggleLikePost = async (req, res, next) => {
         userId: req.user._id,
         hasLiked
       });
+
+      if (hasLiked) {
+        recordActivity(req.io, {
+          type: 'article_liked',
+          user: req.user._id,
+          post: post._id,
+          text: `liked "${post.title}"`
+        });
+      }
     }
 
     return res.json({ likesCount, hasLiked });
@@ -376,6 +398,16 @@ const toggleBookmarkPost = async (req, res, next) => {
     }
 
     await user.save();
+
+    if (req.io && isBookmarked) {
+      recordActivity(req.io, {
+        type: 'article_bookmarked',
+        user: req.user._id,
+        post: post._id,
+        text: `bookmarked "${post.title}"`
+      });
+    }
+
     return res.json({ isBookmarked, bookmarksCount: user.bookmarks.length });
   } catch (error) {
     next(error);

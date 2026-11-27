@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useSocket } from '../hooks/useSocket';
 import api from '../api/axios';
 import PostList from '../components/post/PostList';
 import TagPill from '../components/post/TagPill';
+import ActivityTicker from '../components/feed/ActivityTicker';
 import {
   Search,
   Compass,
@@ -12,7 +13,10 @@ import {
   TrendingUp,
   Clock,
   Bookmark,
-  Sparkles
+  Sparkles,
+  Edit3,
+  MessageSquare,
+  ArrowRight
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -170,67 +174,98 @@ const Feed = () => {
         </div>
       )}
 
-      {/* Main Feed Content */}
-      <main className="feed-content">
-        {/* Navigation Tabs */}
-        <div className="feed-tabs-bar">
-          <div className="feed-tabs-left">
-            <button
-              onClick={() => setActiveTab('latest')}
-              className={`feed-tab-btn ${activeTab === 'latest' ? 'active' : ''}`}
-            >
-              <Clock size={15} className="icon-mr" />
-              Latest
-            </button>
-            <button
-              onClick={() => setActiveTab('trending')}
-              className={`feed-tab-btn ${activeTab === 'trending' ? 'active' : ''}`}
-            >
-              <TrendingUp size={15} className="icon-mr" />
-              Trending
-            </button>
-            {status === 'authenticated' && (
+      {/* Main Feed Content Layout */}
+      <div className="feed-grid-layout">
+        <main className="feed-content-main">
+          {/* Navigation Tabs */}
+          <div className="feed-tabs-bar">
+            <div className="feed-tabs-left">
               <button
-                onClick={() => setActiveTab('bookmarks')}
-                className={`feed-tab-btn ${activeTab === 'bookmarks' ? 'active' : ''}`}
+                onClick={() => setActiveTab('latest')}
+                className={`feed-tab-btn ${activeTab === 'latest' ? 'active' : ''}`}
               >
-                <Bookmark size={15} className="icon-mr" />
-                Reading List
+                <Clock size={15} className="icon-mr" />
+                Latest
               </button>
-            )}
+              <button
+                onClick={() => setActiveTab('trending')}
+                className={`feed-tab-btn ${activeTab === 'trending' ? 'active' : ''}`}
+              >
+                <TrendingUp size={15} className="icon-mr" />
+                Trending
+              </button>
+              {status === 'authenticated' && (
+                <button
+                  onClick={() => setActiveTab('bookmarks')}
+                  className={`feed-tab-btn ${activeTab === 'bookmarks' ? 'active' : ''}`}
+                >
+                  <Bookmark size={15} className="icon-mr" />
+                  Reading List
+                </button>
+              )}
+            </div>
+
+            <button
+              onClick={fetchPosts}
+              className="feed-refresh-btn"
+              title="Refresh articles"
+              aria-label="Refresh feed"
+            >
+              <RefreshCw size={15} />
+            </button>
           </div>
 
-          <button
-            onClick={fetchPosts}
-            className="feed-refresh-btn"
-            title="Refresh articles"
-            aria-label="Refresh feed"
-          >
-            <RefreshCw size={15} />
-          </button>
-        </div>
+          <PostList
+            posts={posts}
+            isLoading={isLoading}
+            error={error}
+            onRetry={fetchPosts}
+            emptyTitle={
+              activeTab === 'bookmarks'
+                ? 'Your reading list is empty'
+                : debouncedSearch
+                ? `No articles found matching "${debouncedSearch}"`
+                : 'No articles published yet'
+            }
+            emptyDescription={
+              activeTab === 'bookmarks'
+                ? 'Bookmark interesting articles to read them later in your personal reading list!'
+                : debouncedSearch
+                ? 'Try searching with different keywords or browse trending topics.'
+                : 'The developer floor is open. Write and publish the very first real article on Hashnode!'
+            }
+            emptyAction={
+              activeTab !== 'bookmarks' && !debouncedSearch ? (
+                <Link to="/editor/new" className="btn btn-primary btn-sm">
+                  <Edit3 size={15} className="icon-mr" />
+                  Write the First Article
+                </Link>
+              ) : null
+            }
+          />
+        </main>
 
-        <PostList
-          posts={posts}
-          isLoading={isLoading}
-          error={error}
-          onRetry={fetchPosts}
-          emptyTitle={
-            activeTab === 'bookmarks'
-              ? 'Your reading list is empty'
-              : debouncedSearch
-              ? `No articles found matching "${debouncedSearch}"`
-              : 'No articles published yet'
-          }
-          emptyDescription={
-            activeTab === 'bookmarks'
-              ? 'Bookmark interesting articles to read them later in your personal reading list!'
-              : debouncedSearch
-              ? 'Try searching with different keywords or browse trending topics above.'
-              : 'Be the first developer to publish an article on Hashnode!'
-          }
-        />
-      </main>
+        {/* Feed Right Sidebar */}
+        <aside className="feed-sidebar">
+          {/* Real-time Activity Ticker */}
+          <ActivityTicker />
+
+          {/* Developer Lounge Card */}
+          <div className="feed-sidebar-card lounge-promo-card">
+            <div className="sidebar-card-header">
+              <MessageSquare size={16} className="text-primary mr-1" />
+              <h4>Community Lounge</h4>
+            </div>
+            <p className="sidebar-card-text">
+              Real-time engineering chat room. Share code snippets and discuss systems design with fellow developers.
+            </p>
+            <Link to="/lounge" className="btn btn-secondary btn-sm btn-block lounge-cta-btn">
+              <span>Open Developer Lounge</span>
+              <ArrowRight size={14} className="ml-1" />
+            </Link>
+          </div>
+        </aside>
+      </div>
     </div>
   );
 };

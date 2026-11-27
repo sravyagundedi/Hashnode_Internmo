@@ -5,3 +5,6 @@ dist
 build
 coverage
 *.log
+server/data/
+server/uploads/*
+!server/uploads/.gitkeep

@@ -1,4 +1,6 @@
 const mongoose = require('mongoose');
+const path = require('path');
+const fs = require('fs');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
 let mongodInstance = null;
@@ -7,7 +9,7 @@ const connectDB = async () => {
   try {
     const mongoUri = process.env.MONGO_URI;
 
-    // Attempt direct connection if URI is configured
+    // 1. Attempt connection if an external MongoDB URI is provided
     if (mongoUri && process.env.USE_MEMORY_DB !== 'true') {
       try {
         const conn = await mongoose.connect(mongoUri, {
@@ -17,15 +19,26 @@ const connectDB = async () => {
         return conn;
       } catch (err) {
         console.warn(`Could not connect to external MongoDB at ${mongoUri}: ${err.message}`);
-        console.log('Falling back to in-memory MongoDB for seamless development/testing...');
+        console.log('Falling back to local persistent database engine...');
       }
     }
 
-    // Fallback to in-memory MongoDB server
-    mongodInstance = await MongoMemoryServer.create();
+    // 2. Persistent local database engine on disk
+    const dbPath = path.join(__dirname, '..', 'data', 'db');
+    if (!fs.existsSync(dbPath)) {
+      fs.mkdirSync(dbPath, { recursive: true });
+    }
+
+    mongodInstance = await MongoMemoryServer.create({
+      instance: {
+        dbPath,
+        storageEngine: 'wiredTiger'
+      }
+    });
+
     const uri = mongodInstance.getUri();
     const conn = await mongoose.connect(uri);
-    console.log(`Connected to In-Memory MongoDB: ${uri}`);
+    console.log(`Connected to Local Persistent Database: ${uri}`);
     return conn;
   } catch (error) {
     console.error(`Database connection error: ${error.message}`);

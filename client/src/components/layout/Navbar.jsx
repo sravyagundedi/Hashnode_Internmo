@@ -97,6 +97,14 @@ const Navbar = () => {
               <Hash size={16} className="icon-mr" />
               Tags
             </Link>
+            <Link
+              to="/lounge"
+              className={`nav-link ${location.pathname === '/lounge' ? 'active' : ''}`}
+            >
+              <MessageSquare size={16} className="icon-mr" />
+              Lounge
+              <span className="nav-live-dot" title="Live developer chat"></span>
+            </Link>
           </nav>
         </div>
 
@@ -284,6 +292,11 @@ const Navbar = () => {
             <Link to="/tags" className="mobile-nav-link">
               <Hash size={18} className="icon-mr" />
               Explore Tags
+            </Link>
+            <Link to="/lounge" className="mobile-nav-link">
+              <MessageSquare size={18} className="icon-mr" />
+              Developer Lounge
+              <span className="badge-live-mobile">LIVE</span>
             </Link>
             {isAuthenticated ? (
               <>

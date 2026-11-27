@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const generateToken = require('../utils/generateToken');
+const { recordActivity } = require('./activityController');
 
 // @desc    Register a new user
 // @route   POST /api/auth/register
@@ -33,6 +34,14 @@ const registerUser = async (req, res, next) => {
     });
 
     const token = generateToken(user._id);
+
+    if (req.io) {
+      recordActivity(req.io, {
+        type: 'user_joined',
+        user: user._id,
+        text: `${user.name} joined the developer community`
+      });
+    }
 
     return res.status(201).json({
       _id: user._id,

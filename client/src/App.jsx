@@ -16,6 +16,7 @@ import Dashboard from './pages/Dashboard';
 import PostEditor from './pages/PostEditor';
 import Profile from './pages/Profile';
 import ProfileSettings from './pages/ProfileSettings';
+import Lounge from './pages/Lounge';
 import NotFound from './pages/NotFound';
 
 function App() {
@@ -29,6 +30,7 @@ function App() {
           <Route path="/post/:slug" element={<PostDetail />} />
           <Route path="/tag/:slug" element={<TagPage />} />
           <Route path="/tags" element={<TagsPage />} />
+          <Route path="/lounge" element={<Lounge />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/profile/:id" element={<Profile />} />

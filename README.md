@@ -11,10 +11,13 @@ Built with clean architecture, robust security, safe Markdown rendering with GFM
 Hashnode is designed for software engineers, devops practitioners, and technical writers who want a fast, markdown-native platform to share code tutorials, architecture deep-dives, and engineering insights in real time.
 
 ### Key Real-Time Features
+- **Developer Lounge (Live Community Chat)**: Dedicated real-time communication channel (`/lounge`) with active online developer tracking, instant message broadcasting, code snippet sharing with language selection & syntax highlighting, and live typing indicators.
+- **Live Platform Pulse (Real-Time Activity Ticker)**: Real-time global activity stream on the Feed displaying developer milestones (registrations, new articles, likes, comments, and bookmarks) in real time.
 - **Real-Time Active Readers Presence**: Live pulsating indicator on articles showing the exact count of developers currently reading the post in real time.
 - **Real-Time Discussions & Comments**: Live comment threads where new comments and deletions update instantly across all readers without refreshing the page.
 - **Real-Time Reactions (Likes)**: Instant live like count updates broadcasted via WebSockets when any reader reacts to an article.
 - **Real-Time Author Notifications**: Authors receive instant live notifications and toasts when someone likes or comments on their articles, complete with unread badge counters.
+- **Zero Mock Data on Startup**: Fresh, pure database out-of-the-box with zero hardcoded sample posts; `npm run seed` is available exclusively for intentional manual CLI seeding.
 - **Direct Image & Asset Uploads**: Built-in multipart image upload API using Multer for cover images and profile avatars.
 - **Developer-First Markdown Publishing**: Write articles with raw Markdown, tables, blockquotes, task lists, and syntax-highlighted fenced code blocks across languages (JavaScript, Python, Bash, Dockerfile, YAML, etc.).
 - **Live Side-by-Side Editor**: Real-time markdown preview updating on every keystroke, complete with a formatting toolbar and mobile view switcher.
