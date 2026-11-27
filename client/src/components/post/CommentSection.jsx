@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { useSocket } from '../../hooks/useSocket';
@@ -14,6 +14,9 @@ const CommentSection = ({ postId, postAuthorId }) => {
   const [content, setContent] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [typingUser, setTypingUser] = useState(null);
+
+  const typingTimeoutRef = useRef(null);
 
   // Fetch initial comments
   useEffect(() => {
@@ -37,14 +40,13 @@ const CommentSection = ({ postId, postAuthorId }) => {
     };
   }, [postId]);
 
-  // Real-time socket event listeners for comments
+  // Real-time socket event listeners for comments and typing
   useEffect(() => {
     if (!socket || !postId) return;
 
     const handleNewComment = (newComment) => {
       if (newComment.post === postId || newComment.post?._id === postId) {
         setComments((prev) => {
-          // Avoid duplicate if author already added it optimistically
           if (prev.some((c) => c._id === newComment._id)) return prev;
           return [...prev, newComment];
         });
@@ -55,25 +57,58 @@ const CommentSection = ({ postId, postAuthorId }) => {
       setComments((prev) => prev.filter((c) => c._id !== commentId));
     };
 
+    const handleTypingUser = ({ postId: pId, userName }) => {
+      if (pId === postId) {
+        setTypingUser(userName);
+      }
+    };
+
+    const handleStopTyping = ({ postId: pId }) => {
+      if (pId === postId) {
+        setTypingUser(null);
+      }
+    };
+
     socket.on('comment:new', handleNewComment);
     socket.on('comment:deleted', handleDeletedComment);
+    socket.on('typing:user', handleTypingUser);
+    socket.on('typing:stop', handleStopTyping);
 
     return () => {
       socket.off('comment:new', handleNewComment);
       socket.off('comment:deleted', handleDeletedComment);
+      socket.off('typing:user', handleTypingUser);
+      socket.off('typing:stop', handleStopTyping);
     };
   }, [socket, postId]);
+
+  const handleInputChange = (e) => {
+    const val = e.target.value;
+    setContent(val);
+
+    if (socket && user?.name) {
+      socket.emit('typing:start', { postId, userName: user.name });
+
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = setTimeout(() => {
+        socket.emit('typing:stop', { postId });
+      }, 1500);
+    }
+  };
 
   const handleSubmit = async (e) => {
     if (e) e.preventDefault();
     if (!content.trim()) return;
+
+    if (socket) {
+      socket.emit('typing:stop', { postId });
+    }
 
     setIsSubmitting(true);
     try {
       const { data } = await api.post(`/posts/${postId}/comments`, {
         content: content.trim()
       });
-      // Ensure comment is added locally
       setComments((prev) => {
         if (prev.some((c) => c._id === data._id)) return prev;
         return [...prev, data];
@@ -112,6 +147,14 @@ const CommentSection = ({ postId, postAuthorId }) => {
           <MessageSquare size={20} className="icon-mr" />
           Discussion ({comments.length})
         </h3>
+        {typingUser && (
+          <span className="live-typing-indicator">
+            <span className="typing-dots">
+              <span></span><span></span><span></span>
+            </span>
+            <em>{typingUser} is typing a comment...</em>
+          </span>
+        )}
       </div>
 
       {/* New Comment Input Form */}
@@ -122,7 +165,7 @@ const CommentSection = ({ postId, postAuthorId }) => {
               className="comment-textarea"
               placeholder="What are your thoughts on this article? Markdown formatting supported. (Ctrl+Enter to post)"
               value={content}
-              onChange={(e) => setContent(e.target.value)}
+              onChange={handleInputChange}
               onKeyDown={handleKeyDown}
               rows={3}
               maxLength={1000}

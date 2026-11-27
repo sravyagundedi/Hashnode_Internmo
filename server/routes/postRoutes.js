@@ -8,7 +8,9 @@ const {
   createPost,
   updatePost,
   deletePost,
-  toggleLikePost
+  toggleLikePost,
+  toggleBookmarkPost,
+  getBookmarkedPosts
 } = require('../controllers/postController');
 const { protect, optionalAuth } = require('../middleware/authMiddleware');
 const { commentRoutes } = require('./commentRoutes');
@@ -22,15 +24,19 @@ router.get('/', getPosts);
 // Protected route: get current user's posts (MUST be registered BEFORE /:slug)
 router.get('/mine', protect, getMyPosts);
 
+// Protected route: get user's bookmarked posts (MUST be registered BEFORE /:slug)
+router.get('/bookmarked', protect, getBookmarkedPosts);
+
 // Protected route: get post by ID for editor
 router.get('/id/:id', protect, getPostById);
 
 // Public / optional auth route: get single post by slug (drafts visible only to author)
 router.get('/:slug', optionalAuth, getPostBySlug);
 
-// Protected routes: create, update, delete, like
+// Protected routes: create, update, delete, like, bookmark
 router.post('/', protect, createPost);
 router.post('/:id/like', protect, toggleLikePost);
+router.post('/:id/bookmark', protect, toggleBookmarkPost);
 router.put('/:id', protect, updatePost);
 router.delete('/:id', protect, deletePost);
 

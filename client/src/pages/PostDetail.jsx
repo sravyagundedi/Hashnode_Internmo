@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useSocket } from '../hooks/useSocket';
 import api from '../api/axios';
-import MarkdownPreview from '../components/editor/MarkdownPreview';
+import MarkdownPreview, { extractHeadings } from '../components/editor/MarkdownPreview';
+import TableOfContents from '../components/post/TableOfContents';
 import TagPill from '../components/post/TagPill';
 import CommentSection from '../components/post/CommentSection';
 import LoadingSpinner from '../components/common/LoadingSpinner';
@@ -16,8 +17,11 @@ import {
   Trash2,
   ArrowLeft,
   Heart,
+  Bookmark,
+  Share2,
   MessageSquare,
-  Users
+  Users,
+  Check
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -51,12 +55,28 @@ const PostDetail = () => {
   // Real-time metrics
   const [likesCount, setLikesCount] = useState(0);
   const [hasLiked, setHasLiked] = useState(false);
+  const [isBookmarked, setIsBookmarked] = useState(false);
   const [activeReaders, setActiveReaders] = useState(1);
   const [isLiking, setIsLiking] = useState(false);
+  const [isBookmarking, setIsBookmarking] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
 
   // Modal
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Reading progress scroll tracker
+  useEffect(() => {
+    const handleScroll = () => {
+      const totalHeight = document.documentElement.scrollHeight - window.innerHeight;
+      if (totalHeight > 0) {
+        const progress = Math.min(100, Math.max(0, (window.scrollY / totalHeight) * 100));
+        setScrollProgress(progress);
+      }
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -96,11 +116,27 @@ const PostDetail = () => {
     };
   }, [slug, user?._id]);
 
+  // Check if bookmarked
+  useEffect(() => {
+    if (user?._id && post?._id && status === 'authenticated') {
+      const checkBookmark = async () => {
+        try {
+          const { data } = await api.get('/posts/bookmarked');
+          if (Array.isArray(data)) {
+            setIsBookmarked(data.some((b) => (b._id || b) === post._id));
+          }
+        } catch {
+          // Non-blocking
+        }
+      };
+      checkBookmark();
+    }
+  }, [user?._id, post?._id, status]);
+
   // Real-time socket: active readers and likes
   useEffect(() => {
     if (!socket || !post?._id) return;
 
-    // Join room & notify presence
     socket.emit('post:join', post._id);
 
     const handleReadersCount = ({ postId, count }) => {
@@ -136,24 +172,48 @@ const PostDetail = () => {
     if (isLiking || !post) return;
 
     setIsLiking(true);
-    // Optimistic update
-    const previousHasLiked = hasLiked;
-    const previousLikesCount = likesCount;
+    const prevHasLiked = hasLiked;
+    const prevLikesCount = likesCount;
 
-    setHasLiked(!previousHasLiked);
-    setLikesCount(previousHasLiked ? likesCount - 1 : likesCount + 1);
+    setHasLiked(!prevHasLiked);
+    setLikesCount(prevHasLiked ? likesCount - 1 : likesCount + 1);
 
     try {
       const { data } = await api.post(`/posts/${post._id}/like`);
       setLikesCount(data.likesCount);
       setHasLiked(data.hasLiked);
     } catch (err) {
-      // Revert on error
-      setHasLiked(previousHasLiked);
-      setLikesCount(previousLikesCount);
+      setHasLiked(prevHasLiked);
+      setLikesCount(prevLikesCount);
       toast.error(err.response?.data?.message || 'Failed to update reaction');
     } finally {
       setIsLiking(false);
+    }
+  };
+
+  const handleToggleBookmark = async () => {
+    if (status !== 'authenticated') {
+      toast.error('Please log in to bookmark this article');
+      return;
+    }
+    if (isBookmarking || !post) return;
+
+    setIsBookmarking(true);
+    try {
+      const { data } = await api.post(`/posts/${post._id}/bookmark`);
+      setIsBookmarked(data.isBookmarked);
+      toast.success(data.isBookmarked ? 'Article added to your reading list!' : 'Article removed from bookmarks');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update bookmark');
+    } finally {
+      setIsBookmarking(false);
+    }
+  };
+
+  const handleShare = () => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(window.location.href);
+      toast.success('Link copied to clipboard!');
     }
   };
 
@@ -170,6 +230,8 @@ const PostDetail = () => {
       setShowDeleteModal(false);
     }
   };
+
+  const headings = useMemo(() => extractHeadings(post?.content), [post?.content]);
 
   if (isLoading) {
     return <LoadingSpinner fullPage message="Loading article..." />;
@@ -194,169 +256,201 @@ const PostDetail = () => {
   const readingTime = calculateReadingTime(post.content);
 
   return (
-    <article className="post-detail-container">
-      {/* Back button & live active readers indicator */}
-      <div className="post-detail-top-bar">
-        <Link to="/" className="back-link">
-          <ArrowLeft size={16} className="icon-mr" />
-          Back to articles
-        </Link>
+    <>
+      {/* Top Reading Progress Bar */}
+      <div
+        className="reading-progress-bar"
+        style={{ width: `${scrollProgress}%` }}
+        aria-hidden="true"
+      />
 
-        {post.status === 'published' && (
-          <div className="live-readers-indicator" title="Active readers viewing right now">
-            <span className="live-pulse-dot"></span>
-            <Users size={14} className="icon-mr" />
-            <span>
-              {activeReaders} {activeReaders === 1 ? 'developer' : 'developers'} reading now
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Draft banner if post is draft */}
-      {post.status === 'draft' && (
-        <div className="draft-alert-banner">
-          <span className="badge badge-warning">DRAFT</span>
-          <span>This is an unpublished draft. Only you (the author) can view it.</span>
-        </div>
-      )}
-
-      {/* Cover Image */}
-      {post.coverImage && post.coverImage.trim() && (
-        <div className="post-detail-cover">
-          <img
-            src={post.coverImage}
-            alt={post.title}
-            className="post-detail-cover-img"
-            onError={(e) => {
-              e.target.parentElement.style.display = 'none';
-            }}
-          />
-        </div>
-      )}
-
-      {/* Header */}
-      <header className="post-detail-header">
-        <h1 className="post-detail-title">{post.title}</h1>
-
-        {/* Author & Metadata row */}
-        <div className="post-detail-meta-bar">
-          <Link to={`/profile/${author._id || ''}`} className="post-detail-author">
-            {author.avatarUrl ? (
-              <img
-                src={author.avatarUrl}
-                alt={author.name}
-                className="post-detail-avatar-img"
-              />
-            ) : (
-              <div className="post-detail-avatar-placeholder">
-                {(author.name || 'A').charAt(0).toUpperCase()}
-              </div>
-            )}
-            <div className="post-detail-author-info">
-              <span className="post-detail-author-name">{author.name}</span>
-              {author.bio && <span className="post-detail-author-bio">{author.bio}</span>}
-            </div>
+      <article className="post-detail-container">
+        {/* Back button & live active readers indicator */}
+        <div className="post-detail-top-bar">
+          <Link to="/" className="back-link">
+            <ArrowLeft size={16} className="icon-mr" />
+            Back to articles
           </Link>
 
-          <div className="post-detail-stats">
-            <span className="meta-stat">
-              <Calendar size={14} className="icon-mr" />
-              {formatDate(post.createdAt)}
-            </span>
-            <span className="meta-stat">
-              <Clock size={14} className="icon-mr" />
-              {readingTime}
-            </span>
-          </div>
-
-          {/* Owner Action Buttons */}
-          {isOwner && (
-            <div className="post-owner-actions">
-              <Link to={`/editor/${post._id}`} className="btn btn-secondary btn-sm">
-                <Edit3 size={15} className="icon-mr" />
-                Edit
-              </Link>
-              <button
-                onClick={() => setShowDeleteModal(true)}
-                className="btn btn-danger btn-sm"
-                aria-label="Delete article"
-              >
-                <Trash2 size={15} className="icon-mr" />
-                Delete
-              </button>
+          {post.status === 'published' && (
+            <div className="live-readers-indicator" title="Active readers viewing right now">
+              <span className="live-pulse-dot"></span>
+              <Users size={14} className="icon-mr" />
+              <span>
+                {activeReaders} {activeReaders === 1 ? 'developer' : 'developers'} reading now
+              </span>
             </div>
           )}
         </div>
 
-        {/* Tags */}
-        {post.tags && post.tags.length > 0 && (
-          <div className="post-detail-tags">
-            {post.tags.map((tag) => (
-              <TagPill key={tag._id || tag.slug || tag} tag={tag} />
-            ))}
+        {/* Draft banner if post is draft */}
+        {post.status === 'draft' && (
+          <div className="draft-alert-banner">
+            <span className="badge badge-warning">DRAFT</span>
+            <span>This is an unpublished draft. Only you (the author) can view it.</span>
           </div>
         )}
-      </header>
 
-      {/* Article Content with syntax highlighted markdown */}
-      <main className="post-detail-body">
-        <MarkdownPreview content={post.content} />
-      </main>
+        {/* Cover Image */}
+        {post.coverImage && post.coverImage.trim() && (
+          <div className="post-detail-cover">
+            <img
+              src={post.coverImage}
+              alt={post.title}
+              className="post-detail-cover-img"
+              onError={(e) => {
+                e.target.parentElement.style.display = 'none';
+              }}
+            />
+          </div>
+        )}
 
-      {/* Floating or Inline Interactive Action Bar (Like / Comment jump) */}
-      <div className="article-interaction-bar">
-        <button
-          onClick={handleToggleLike}
-          className={`interaction-btn like-btn ${hasLiked ? 'liked' : ''}`}
-          aria-label={hasLiked ? 'Unlike article' : 'Like article'}
-        >
-          <Heart size={20} className={`interaction-icon ${hasLiked ? 'fill-current' : ''}`} />
-          <span className="interaction-count">{likesCount}</span>
-        </button>
+        {/* Header */}
+        <header className="post-detail-header">
+          <h1 className="post-detail-title">{post.title}</h1>
 
-        <a href="#comments" className="interaction-btn comment-jump-btn">
-          <MessageSquare size={19} className="interaction-icon" />
-          <span>Discussion</span>
-        </a>
-      </div>
+          {/* Author & Metadata row */}
+          <div className="post-detail-meta-bar">
+            <Link to={`/profile/${author._id || ''}`} className="post-detail-author">
+              {author.avatarUrl ? (
+                <img
+                  src={author.avatarUrl}
+                  alt={author.name}
+                  className="post-detail-avatar-img"
+                />
+              ) : (
+                <div className="post-detail-avatar-placeholder">
+                  {(author.name || 'A').charAt(0).toUpperCase()}
+                </div>
+              )}
+              <div className="post-detail-author-info">
+                <span className="post-detail-author-name">{author.name}</span>
+                {author.bio && <span className="post-detail-author-bio">{author.bio}</span>}
+              </div>
+            </Link>
 
-      {/* Author Bio Card at footer */}
-      {author.name && (
-        <section className="post-author-footer-card">
-          <div className="author-card-avatar">
-            {author.avatarUrl ? (
-              <img src={author.avatarUrl} alt={author.name} />
-            ) : (
-              <div className="author-placeholder-lg">
-                {author.name.charAt(0).toUpperCase()}
+            <div className="post-detail-stats">
+              <span className="meta-stat">
+                <Calendar size={14} className="icon-mr" />
+                {formatDate(post.createdAt)}
+              </span>
+              <span className="meta-stat">
+                <Clock size={14} className="icon-mr" />
+                {readingTime}
+              </span>
+            </div>
+
+            {/* Owner Action Buttons */}
+            {isOwner && (
+              <div className="post-owner-actions">
+                <Link to={`/editor/${post._id}`} className="btn btn-secondary btn-sm">
+                  <Edit3 size={15} className="icon-mr" />
+                  Edit
+                </Link>
+                <button
+                  onClick={() => setShowDeleteModal(true)}
+                  className="btn btn-danger btn-sm"
+                  aria-label="Delete article"
+                >
+                  <Trash2 size={15} className="icon-mr" />
+                  Delete
+                </button>
               </div>
             )}
           </div>
-          <div className="author-card-details">
-            <h3 className="author-card-name">Written by {author.name}</h3>
-            {author.bio && <p className="author-card-bio">{author.bio}</p>}
-            <Link to={`/profile/${author._id || ''}`} className="author-card-link">
-              View all articles by {author.name} &rarr;
-            </Link>
-          </div>
-        </section>
-      )}
 
-      {/* Real-time Comments & Discussion Section */}
-      <CommentSection postId={post._id} postAuthorId={author._id} />
+          {/* Tags */}
+          {post.tags && post.tags.length > 0 && (
+            <div className="post-detail-tags">
+              {post.tags.map((tag) => (
+                <TagPill key={tag._id || tag.slug || tag} tag={tag} />
+              ))}
+            </div>
+          )}
+        </header>
 
-      {/* Delete Confirmation Modal */}
-      <ConfirmModal
-        isOpen={showDeleteModal}
-        title="Delete Article"
-        message="Are you sure you want to delete this article? This action cannot be reversed."
-        confirmText="Delete permanently"
-        isLoading={isDeleting}
-        onConfirm={handleDelete}
-        onCancel={() => setShowDeleteModal(false)}
-      />
-    </article>
+        {/* Table of Contents (if article has sections) */}
+        {headings.length > 1 && <TableOfContents headings={headings} />}
+
+        {/* Article Content with syntax highlighted code and copy button */}
+        <main className="post-detail-body">
+          <MarkdownPreview content={post.content} />
+        </main>
+
+        {/* Floating / Sticky Interactive Reaction Bar */}
+        <div className="article-interaction-bar" role="toolbar" aria-label="Article actions">
+          <button
+            onClick={handleToggleLike}
+            className={`interaction-btn like-btn ${hasLiked ? 'liked' : ''}`}
+            aria-label={hasLiked ? 'Unlike article' : 'Like article'}
+          >
+            <Heart size={19} className={`interaction-icon ${hasLiked ? 'fill-current' : ''}`} />
+            <span className="interaction-count">{likesCount}</span>
+          </button>
+
+          <button
+            onClick={handleToggleBookmark}
+            className={`interaction-btn bookmark-btn ${isBookmarked ? 'bookmarked' : ''}`}
+            aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark article'}
+            title={isBookmarked ? 'Saved in reading list' : 'Save to reading list'}
+          >
+            <Bookmark size={19} className={`interaction-icon ${isBookmarked ? 'fill-current' : ''}`} />
+            <span className="interaction-label">{isBookmarked ? 'Saved' : 'Save'}</span>
+          </button>
+
+          <a href="#comments" className="interaction-btn comment-jump-btn">
+            <MessageSquare size={19} className="interaction-icon" />
+            <span>Discussion</span>
+          </a>
+
+          <button
+            onClick={handleShare}
+            className="interaction-btn share-btn"
+            title="Share article link"
+            aria-label="Share article"
+          >
+            <Share2 size={18} className="interaction-icon" />
+            <span>Share</span>
+          </button>
+        </div>
+
+        {/* Author Bio Card at footer */}
+        {author.name && (
+          <section className="post-author-footer-card">
+            <div className="author-card-avatar">
+              {author.avatarUrl ? (
+                <img src={author.avatarUrl} alt={author.name} />
+              ) : (
+                <div className="author-placeholder-lg">
+                  {author.name.charAt(0).toUpperCase()}
+                </div>
+              )}
+            </div>
+            <div className="author-card-details">
+              <h3 className="author-card-name">Written by {author.name}</h3>
+              {author.bio && <p className="author-card-bio">{author.bio}</p>}
+              <Link to={`/profile/${author._id || ''}`} className="author-card-link">
+                View all articles by {author.name} &rarr;
+              </Link>
+            </div>
+          </section>
+        )}
+
+        {/* Real-time Comments & Discussion Section with Typing Indicator */}
+        <CommentSection postId={post._id} postAuthorId={author._id} />
+
+        {/* Delete Confirmation Modal */}
+        <ConfirmModal
+          isOpen={showDeleteModal}
+          title="Delete Article"
+          message="Are you sure you want to delete this article? This action cannot be reversed."
+          confirmText="Delete permanently"
+          isLoading={isDeleting}
+          onConfirm={handleDelete}
+          onCancel={() => setShowDeleteModal(false)}
+        />
+      </article>
+    </>
   );
 };
 

@@ -65,6 +65,19 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Real-time discussion typing indicator
+  socket.on('typing:start', ({ postId, userName }) => {
+    if (postId) {
+      socket.to(`post:${postId}`).emit('typing:user', { postId, userName });
+    }
+  });
+
+  socket.on('typing:stop', ({ postId }) => {
+    if (postId) {
+      socket.to(`post:${postId}`).emit('typing:stop', { postId });
+    }
+  });
+
   // Disconnect cleanup
   socket.on('disconnect', () => {
     for (const [postId, sockets] of postReaders.entries()) {

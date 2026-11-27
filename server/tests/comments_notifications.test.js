@@ -170,4 +170,40 @@ describe('Comments, Likes and Notifications Integration Tests', () => {
       expect(check.body.unreadCount).toBe(0);
     });
   });
+
+  describe('Bookmarks API', () => {
+    it('should allow user to toggle bookmark and retrieve saved reading list', async () => {
+      // User B bookmarks post A
+      const resBmk = await request(app)
+        .post(`/api/posts/${postA._id}/bookmark`)
+        .set('Authorization', `Bearer ${tokenB}`);
+
+      expect(resBmk.status).toBe(200);
+      expect(resBmk.body.isBookmarked).toBe(true);
+
+      // User B gets bookmarked posts
+      const resGet = await request(app)
+        .get('/api/posts/bookmarked')
+        .set('Authorization', `Bearer ${tokenB}`);
+
+      expect(resGet.status).toBe(200);
+      expect(resGet.body).toHaveLength(1);
+      expect(resGet.body[0]._id).toBe(postA._id);
+
+      // User B un-bookmarks post A
+      const resUnbmk = await request(app)
+        .post(`/api/posts/${postA._id}/bookmark`)
+        .set('Authorization', `Bearer ${tokenB}`);
+
+      expect(resUnbmk.status).toBe(200);
+      expect(resUnbmk.body.isBookmarked).toBe(false);
+
+      const resEmpty = await request(app)
+        .get('/api/posts/bookmarked')
+        .set('Authorization', `Bearer ${tokenB}`);
+
+      expect(resEmpty.status).toBe(200);
+      expect(resEmpty.body).toHaveLength(0);
+    });
+  });
 });

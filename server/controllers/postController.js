@@ -1,5 +1,6 @@
 const Post = require('../models/Post');
 const Tag = require('../models/Tag');
+const User = require('../models/User');
 const { slugify, generateUniqueSlug } = require('../utils/slugify');
 
 // Helper to resolve tag strings or objects to Tag ObjectIds
@@ -74,7 +75,10 @@ const getPosts = async (req, res, next) => {
       postQuery = postQuery.skip((pageNum - 1) * limitNum).limit(limitNum);
     }
 
-    const posts = await postQuery;
+    let posts = await postQuery;
+    if (req.query.sort === 'trending') {
+      posts = posts.sort((a, b) => (b.likes?.length || 0) - (a.likes?.length || 0));
+    }
     return res.json(posts);
   } catch (error) {
     next(error);
@@ -345,6 +349,60 @@ const toggleLikePost = async (req, res, next) => {
   }
 };
 
+// @desc    Toggle bookmark on a post
+// @route   POST /api/posts/:id/bookmark
+// @access  Private
+const toggleBookmarkPost = async (req, res, next) => {
+  try {
+    const post = await Post.findById(req.params.id);
+    if (!post) {
+      return res.status(404).json({ message: 'Post not found' });
+    }
+
+    const user = await User.findById(req.user._id);
+    const postIdStr = post._id.toString();
+    const existingIndex = (user.bookmarks || []).findIndex(
+      (id) => id.toString() === postIdStr
+    );
+    let isBookmarked = false;
+
+    if (existingIndex > -1) {
+      user.bookmarks.splice(existingIndex, 1);
+      isBookmarked = false;
+    } else {
+      if (!user.bookmarks) user.bookmarks = [];
+      user.bookmarks.push(post._id);
+      isBookmarked = true;
+    }
+
+    await user.save();
+    return res.json({ isBookmarked, bookmarksCount: user.bookmarks.length });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get user's bookmarked posts
+// @route   GET /api/posts/bookmarked
+// @access  Private
+const getBookmarkedPosts = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user._id).populate({
+      path: 'bookmarks',
+      match: { status: 'published' },
+      populate: [
+        { path: 'author', select: 'name avatarUrl bio' },
+        { path: 'tags', select: 'name slug' }
+      ]
+    });
+
+    const bookmarkedPosts = (user.bookmarks || []).filter(Boolean);
+    return res.json(bookmarkedPosts);
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getPosts,
   getMyPosts,
@@ -353,5 +411,7 @@ module.exports = {
   createPost,
   updatePost,
   deletePost,
-  toggleLikePost
+  toggleLikePost,
+  toggleBookmarkPost,
+  getBookmarkedPosts
 };
