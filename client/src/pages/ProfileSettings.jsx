@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import api from '../api/axios';
-import { User, Image, Save, Upload } from 'lucide-react';
+import { User, Image, Save, Upload, Globe, Github, Twitter, Code2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const ProfileSettings = () => {
@@ -10,6 +10,13 @@ const ProfileSettings = () => {
   const [name, setName] = useState(user?.name || '');
   const [bio, setBio] = useState(user?.bio || '');
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
+  const [websiteUrl, setWebsiteUrl] = useState(user?.websiteUrl || '');
+  const [githubUrl, setGithubUrl] = useState(user?.githubUrl || '');
+  const [twitterUrl, setTwitterUrl] = useState(user?.twitterUrl || '');
+  const [techStackInput, setTechStackInput] = useState(
+    Array.isArray(user?.techStack) ? user.techStack.join(', ') : ''
+  );
+
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
 
@@ -45,12 +52,21 @@ const ProfileSettings = () => {
       return;
     }
 
+    const parsedTechStack = techStackInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
     setIsSaving(true);
     try {
       const { data } = await api.put('/users/me', {
         name: name.trim(),
         bio: bio.trim(),
-        avatarUrl: avatarUrl.trim()
+        avatarUrl: avatarUrl.trim(),
+        websiteUrl: websiteUrl.trim(),
+        githubUrl: githubUrl.trim(),
+        twitterUrl: twitterUrl.trim(),
+        techStack: parsedTechStack
       });
       updateUser(data);
       toast.success('Profile settings updated successfully!');
@@ -66,7 +82,7 @@ const ProfileSettings = () => {
       <header className="settings-header">
         <h1 className="settings-title">Profile Settings</h1>
         <p className="settings-subtitle">
-          Manage your public profile information, avatar, and bio.
+          Customize your developer identity, avatar, tech stack, and social links.
         </p>
       </header>
 
@@ -153,12 +169,84 @@ const ProfileSettings = () => {
             <textarea
               id="bio"
               className="form-textarea"
-              rows={4}
+              rows={3}
               maxLength={200}
               placeholder="Tell the community about yourself, your tech stack, and what you write about..."
               value={bio}
               onChange={(e) => setBio(e.target.value)}
             />
+          </div>
+
+          {/* Tech Stack */}
+          <div className="form-group">
+            <label htmlFor="techStack" className="form-label">
+              Tech Stack (comma-separated)
+            </label>
+            <div className="input-with-icon">
+              <Code2 size={18} className="input-icon" />
+              <input
+                id="techStack"
+                type="text"
+                className="form-input"
+                placeholder="Node.js, React, MongoDB, Kubernetes, Go"
+                value={techStackInput}
+                onChange={(e) => setTechStackInput(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {/* Social Links Grid */}
+          <div className="settings-social-grid">
+            <div className="form-group">
+              <label htmlFor="websiteUrl" className="form-label">
+                Website / Portfolio
+              </label>
+              <div className="input-with-icon">
+                <Globe size={17} className="input-icon" />
+                <input
+                  id="websiteUrl"
+                  type="url"
+                  className="form-input"
+                  placeholder="https://yoursite.dev"
+                  value={websiteUrl}
+                  onChange={(e) => setWebsiteUrl(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="githubUrl" className="form-label">
+                GitHub URL
+              </label>
+              <div className="input-with-icon">
+                <Github size={17} className="input-icon" />
+                <input
+                  id="githubUrl"
+                  type="url"
+                  className="form-input"
+                  placeholder="https://github.com/username"
+                  value={githubUrl}
+                  onChange={(e) => setGithubUrl(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="twitterUrl" className="form-label">
+                Twitter / X URL
+              </label>
+              <div className="input-with-icon">
+                <Twitter size={17} className="input-icon" />
+                <input
+                  id="twitterUrl"
+                  type="url"
+                  className="form-input"
+                  placeholder="https://x.com/username"
+                  value={twitterUrl}
+                  onChange={(e) => setTwitterUrl(e.target.value)}
+                />
+              </div>
+            </div>
           </div>
 
           {/* Submit Button */}

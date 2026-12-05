@@ -1,7 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api/axios';
-import { useAuth } from '../hooks/useAuth';
 import MarkdownEditor from '../components/editor/MarkdownEditor';
 import MarkdownPreview from '../components/editor/MarkdownPreview';
 import TagPill from '../components/post/TagPill';
@@ -13,19 +12,24 @@ import {
   Upload,
   X,
   Eye,
-  Edit2
+  Edit2,
+  Layers,
+  Clock,
+  CheckCircle2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+
+const DRAFT_STORAGE_KEY = 'hashnode_new_draft_autosave';
 
 const PostEditor = () => {
   const { id } = useParams();
   const isEditMode = Boolean(id);
   const navigate = useNavigate();
-  const { user } = useAuth();
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [coverImage, setCoverImage] = useState('');
+  const [series, setSeries] = useState('');
   const [tags, setTags] = useState([]);
   const [status, setStatus] = useState('draft');
 
@@ -41,6 +45,47 @@ const PostEditor = () => {
   const [showCoverInput, setShowCoverInput] = useState(false);
   const [activeMobileView, setActiveMobileView] = useState('split');
   const [isDirty, setIsDirty] = useState(false);
+  const [autosavedAt, setAutosavedAt] = useState(null);
+
+  // Restore local draft for new articles
+  useEffect(() => {
+    if (isEditMode) return;
+    try {
+      const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed.title || parsed.content) {
+          setTitle(parsed.title || '');
+          setContent(parsed.content || '');
+          setCoverImage(parsed.coverImage || '');
+          setSeries(parsed.series || '');
+          setTags(Array.isArray(parsed.tags) ? parsed.tags : []);
+          if (parsed.coverImage) setShowCoverInput(true);
+          setAutosavedAt(parsed.savedAt || null);
+        }
+      }
+    } catch {
+      // Ignore invalid JSON
+    }
+  }, [isEditMode]);
+
+  // Debounced local autosave for new drafts
+  useEffect(() => {
+    if (isEditMode || (!title && !content)) return;
+    const timer = setTimeout(() => {
+      try {
+        const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        localStorage.setItem(
+          DRAFT_STORAGE_KEY,
+          JSON.stringify({ title, content, coverImage, series, tags, savedAt: now })
+        );
+        setAutosavedAt(now);
+      } catch {
+        // Storage quota ignored
+      }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [isEditMode, title, content, coverImage, series, tags]);
 
   // Fetch all existing tags for suggestions
   useEffect(() => {
@@ -69,6 +114,7 @@ const PostEditor = () => {
         setTitle(data.title || '');
         setContent(data.content || '');
         setCoverImage(data.coverImage || '');
+        setSeries(data.series || '');
         setStatus(data.status || 'draft');
         if (data.coverImage) setShowCoverInput(true);
         if (data.tags) {
@@ -102,6 +148,13 @@ const PostEditor = () => {
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isDirty]);
+
+  const editorStats = useMemo(() => {
+    const trimmed = content.trim();
+    const words = trimmed ? trimmed.split(/\s+/).length : 0;
+    const readingMins = Math.max(1, Math.ceil(words / 200));
+    return { words, chars: content.length, readingMins };
+  }, [content]);
 
   // File upload for cover image
   const handleCoverUpload = async (e) => {
@@ -182,6 +235,7 @@ const PostEditor = () => {
       title: title.trim(),
       content,
       coverImage: coverImage.trim(),
+      series: series.trim(),
       tags,
       status: submitStatus
     };
@@ -196,6 +250,7 @@ const PostEditor = () => {
         navigate(`/post/${data.slug}`);
       } else {
         const { data } = await api.post('/posts', postPayload);
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
         setIsDirty(false);
         toast.success(
           submitStatus === 'published' ? 'Article published!' : 'Draft saved!'
@@ -221,6 +276,16 @@ const PostEditor = () => {
           <span className="editor-mode-badge">
             {isEditMode ? 'Editing Article' : 'New Article'}
           </span>
+          <span className="editor-word-stats">
+            <Clock size={13} className="icon-mr" />
+            {editorStats.words} words • {editorStats.readingMins} min read
+          </span>
+          {!isEditMode && autosavedAt && (
+            <span className="autosave-badge">
+              <CheckCircle2 size={13} className="icon-mr" />
+              Saved locally at {autosavedAt}
+            </span>
+          )}
           {isDirty && <span className="unsaved-badge">• Unsaved changes</span>}
         </div>
 
@@ -282,7 +347,7 @@ const PostEditor = () => {
           autoFocus
         />
 
-        {/* Cover Image URL / File Upload */}
+        {/* Cover Image URL / File Upload & Optional Series */}
         <div className="editor-cover-section">
           {!showCoverInput && !coverImage ? (
             <div className="cover-action-buttons">
@@ -306,6 +371,21 @@ const PostEditor = () => {
                   disabled={isUploadingCover}
                 />
               </label>
+
+              <div className="editor-series-inline">
+                <Layers size={14} className="icon-mr text-muted" />
+                <input
+                  type="text"
+                  className="series-inline-input"
+                  placeholder="Series name (optional)..."
+                  value={series}
+                  maxLength={80}
+                  onChange={(e) => {
+                    setSeries(e.target.value);
+                    setIsDirty(true);
+                  }}
+                />
+              </div>
             </div>
           ) : (
             <div className="cover-input-box">

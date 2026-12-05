@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, Clock, Heart } from 'lucide-react';
+import { Calendar, Clock, Heart, Eye, MessageSquare, Layers } from 'lucide-react';
 import TagPill from './TagPill';
 
 // Calculate reading time (~200 words per minute)
@@ -28,6 +28,8 @@ const PostCard = ({ post }) => {
   const author = post.author || {};
   const readingTime = calculateReadingTime(post.content);
   const likesCount = post.likes ? post.likes.length : 0;
+  const viewsCount = post.views || 0;
+  const commentsCount = post.commentsCount || 0;
 
   return (
     <article className="post-card">
@@ -75,6 +77,13 @@ const PostCard = ({ post }) => {
               </div>
             </div>
           </Link>
+
+          {post.series && (
+            <span className="post-series-badge" title={`Part of series: ${post.series}`}>
+              <Layers size={12} className="icon-mr" />
+              {post.series}
+            </span>
+          )}
         </div>
 
         {/* Title */}
@@ -85,7 +94,7 @@ const PostCard = ({ post }) => {
         {/* Excerpt */}
         {post.excerpt && <p className="post-card-excerpt">{post.excerpt}</p>}
 
-        {/* Bottom footer with tags and likes */}
+        {/* Bottom footer with tags and engagement metrics */}
         <div className="post-card-footer">
           {post.tags && post.tags.length > 0 ? (
             <div className="post-card-tags">
@@ -97,14 +106,24 @@ const PostCard = ({ post }) => {
             <div></div>
           )}
 
-          {likesCount > 0 && (
-            <div className="post-card-reactions">
-              <span className="card-likes-count">
-                <Heart size={14} className="fill-heart icon-mr" />
-                {likesCount}
-              </span>
-            </div>
-          )}
+          <div className="post-card-reactions">
+            <span className="card-metric-pill" title="Article views">
+              <Eye size={14} className="icon-mr" />
+              {viewsCount}
+            </span>
+            <Link
+              to={`/post/${post.slug}#comments`}
+              className="card-metric-pill"
+              title="Comments"
+            >
+              <MessageSquare size={14} className="icon-mr" />
+              {commentsCount}
+            </Link>
+            <span className="card-likes-count" title="Likes">
+              <Heart size={14} className={likesCount > 0 ? 'fill-heart icon-mr' : 'icon-mr'} />
+              {likesCount}
+            </span>
+          </div>
         </div>
       </div>
     </article>

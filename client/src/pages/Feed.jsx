@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useSocket } from '../hooks/useSocket';
@@ -16,9 +16,14 @@ import {
   Sparkles,
   Edit3,
   MessageSquare,
-  ArrowRight
+  ArrowRight,
+  Users,
+  Eye,
+  ChevronDown
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+
+const PAGE_LIMIT = 6;
 
 const Feed = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -31,8 +36,12 @@ const Feed = () => {
   const [popularTags, setPopularTags] = useState([]);
   const [searchTerm, setSearchTerm] = useState(initialSearch);
   const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
-  const [activeTab, setActiveTab] = useState('latest'); // 'latest' | 'trending' | 'bookmarks'
+  const [activeTab, setActiveTab] = useState('latest'); // 'latest' | 'trending' | 'popular' | 'following' | 'bookmarks'
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [totalCount, setTotalCount] = useState(0);
   const [error, setError] = useState(null);
   const [newPostsAlert, setNewPostsAlert] = useState([]);
 
@@ -63,53 +72,90 @@ const Feed = () => {
     fetchTags();
   }, []);
 
-  // Listen for real-time newly published articles
+  // Listen for real-time newly published or deleted articles
   useEffect(() => {
     if (!socket) return;
 
     const handleNewFeedPost = (newPost) => {
-      setNewPostsAlert((prev) => [newPost, ...prev]);
+      setNewPostsAlert((prev) => {
+        if (prev.some((p) => p._id === newPost._id)) return prev;
+        return [newPost, ...prev];
+      });
+    };
+
+    const handleDeletedPost = ({ postId }) => {
+      setPosts((prev) => prev.filter((p) => p._id !== postId));
     };
 
     socket.on('feed:new_post', handleNewFeedPost);
+    socket.on('feed:post_deleted', handleDeletedPost);
     return () => {
       socket.off('feed:new_post', handleNewFeedPost);
+      socket.off('feed:post_deleted', handleDeletedPost);
     };
   }, [socket]);
 
-  // Fetch posts based on tab and search
-  const fetchPosts = async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      if (activeTab === 'bookmarks') {
-        const { data } = await api.get('/posts/bookmarked');
-        setPosts(data);
+  // Fetch posts based on tab, search, and page
+  const fetchPosts = useCallback(
+    async (pageToFetch = 1, append = false) => {
+      if (append) {
+        setIsLoadingMore(true);
       } else {
-        let url = '/posts';
-        const params = new URLSearchParams();
-        if (debouncedSearch) params.append('search', debouncedSearch);
-        if (activeTab === 'trending') params.append('sort', 'trending');
-
-        const queryString = params.toString();
-        if (queryString) url += `?${queryString}`;
-
-        const { data } = await api.get(url);
-        setPosts(data);
+        setIsLoading(true);
       }
-    } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load posts from server.');
-    } finally {
-      setIsLoading(false);
+      setError(null);
+
+      try {
+        if (activeTab === 'bookmarks') {
+          const { data } = await api.get('/posts/bookmarked');
+          setPosts(data);
+          setHasMore(false);
+          setTotalCount(data.length);
+        } else {
+          const params = new URLSearchParams();
+          params.append('meta', 'true');
+          params.append('page', String(pageToFetch));
+          params.append('limit', String(PAGE_LIMIT));
+
+          if (debouncedSearch) params.append('search', debouncedSearch);
+          if (activeTab === 'trending') params.append('sort', 'trending');
+          if (activeTab === 'popular') params.append('sort', 'popular');
+          if (activeTab === 'following') params.append('following', 'true');
+
+          const { data } = await api.get(`/posts?${params.toString()}`);
+          const fetched = data.posts || [];
+          setPosts((prev) => (append ? [...prev, ...fetched] : fetched));
+          setPage(data.page || pageToFetch);
+          setHasMore(Boolean(data.hasMore));
+          setTotalCount(data.total || fetched.length);
+        }
+      } catch (err) {
+        setError(err.response?.data?.message || 'Failed to load posts from server.');
+      } finally {
+        setIsLoading(false);
+        setIsLoadingMore(false);
+      }
+    },
+    [debouncedSearch, activeTab]
+  );
+
+  useEffect(() => {
+    setPage(1);
+    fetchPosts(1, false);
+  }, [fetchPosts]);
+
+  const handleLoadMore = () => {
+    if (!isLoadingMore && hasMore) {
+      fetchPosts(page + 1, true);
     }
   };
 
-  useEffect(() => {
-    fetchPosts();
-  }, [debouncedSearch, activeTab]);
-
   const loadNewPosts = () => {
-    setPosts((prev) => [...newPostsAlert, ...prev]);
+    setPosts((prev) => {
+      const existingIds = new Set(prev.map((p) => p._id));
+      const uniqueNew = newPostsAlert.filter((p) => !existingIds.has(p._id));
+      return [...uniqueNew, ...prev];
+    });
     setNewPostsAlert([]);
     toast.success('Feed updated with latest articles!');
   };
@@ -194,19 +240,35 @@ const Feed = () => {
                 <TrendingUp size={15} className="icon-mr" />
                 Trending
               </button>
+              <button
+                onClick={() => setActiveTab('popular')}
+                className={`feed-tab-btn ${activeTab === 'popular' ? 'active' : ''}`}
+              >
+                <Eye size={15} className="icon-mr" />
+                Most Viewed
+              </button>
               {status === 'authenticated' && (
-                <button
-                  onClick={() => setActiveTab('bookmarks')}
-                  className={`feed-tab-btn ${activeTab === 'bookmarks' ? 'active' : ''}`}
-                >
-                  <Bookmark size={15} className="icon-mr" />
-                  Reading List
-                </button>
+                <>
+                  <button
+                    onClick={() => setActiveTab('following')}
+                    className={`feed-tab-btn ${activeTab === 'following' ? 'active' : ''}`}
+                  >
+                    <Users size={15} className="icon-mr" />
+                    Following
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('bookmarks')}
+                    className={`feed-tab-btn ${activeTab === 'bookmarks' ? 'active' : ''}`}
+                  >
+                    <Bookmark size={15} className="icon-mr" />
+                    Reading List
+                  </button>
+                </>
               )}
             </div>
 
             <button
-              onClick={fetchPosts}
+              onClick={() => fetchPosts(1, false)}
               className="feed-refresh-btn"
               title="Refresh articles"
               aria-label="Refresh feed"
@@ -219,10 +281,12 @@ const Feed = () => {
             posts={posts}
             isLoading={isLoading}
             error={error}
-            onRetry={fetchPosts}
+            onRetry={() => fetchPosts(1, false)}
             emptyTitle={
               activeTab === 'bookmarks'
                 ? 'Your reading list is empty'
+                : activeTab === 'following'
+                ? 'Your Following feed is quiet'
                 : debouncedSearch
                 ? `No articles found matching "${debouncedSearch}"`
                 : 'No articles published yet'
@@ -230,12 +294,22 @@ const Feed = () => {
             emptyDescription={
               activeTab === 'bookmarks'
                 ? 'Bookmark interesting articles to read them later in your personal reading list!'
+                : activeTab === 'following'
+                ? 'Follow engineers whose writing you enjoy to build your personalized developer feed.'
                 : debouncedSearch
                 ? 'Try searching with different keywords or browse trending topics.'
                 : 'The developer floor is open. Write and publish the very first real article on Hashnode!'
             }
             emptyAction={
-              activeTab !== 'bookmarks' && !debouncedSearch ? (
+              activeTab === 'following' ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('latest')}
+                  className="btn btn-primary btn-sm"
+                >
+                  Discover Authors
+                </button>
+              ) : activeTab !== 'bookmarks' && !debouncedSearch ? (
                 <Link to="/editor/new" className="btn btn-primary btn-sm">
                   <Edit3 size={15} className="icon-mr" />
                   Write the First Article
@@ -243,6 +317,23 @@ const Feed = () => {
               ) : null
             }
           />
+
+          {/* Pagination Load More */}
+          {!isLoading && !error && hasMore && (
+            <div className="feed-load-more-wrap">
+              <button
+                type="button"
+                onClick={handleLoadMore}
+                disabled={isLoadingMore}
+                className="btn btn-secondary feed-load-more-btn"
+              >
+                <ChevronDown size={16} className="icon-mr" />
+                {isLoadingMore
+                  ? 'Loading more articles...'
+                  : `Load More Articles (${posts.length} of ${totalCount})`}
+              </button>
+            </div>
+          )}
         </main>
 
         {/* Feed Right Sidebar */}

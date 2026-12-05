@@ -7,6 +7,7 @@ import MarkdownPreview, { extractHeadings } from '../components/editor/MarkdownP
 import TableOfContents from '../components/post/TableOfContents';
 import TagPill from '../components/post/TagPill';
 import CommentSection from '../components/post/CommentSection';
+import PostCard from '../components/post/PostCard';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import ErrorMessage from '../components/common/ErrorMessage';
 import ConfirmModal from '../components/common/ConfirmModal';
@@ -21,7 +22,10 @@ import {
   Share2,
   MessageSquare,
   Users,
-  Check
+  Eye,
+  UserPlus,
+  UserCheck,
+  Layers
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -49,14 +53,19 @@ const PostDetail = () => {
   const navigate = useNavigate();
 
   const [post, setPost] = useState(null);
+  const [relatedPosts, setRelatedPosts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
 
   // Real-time metrics
   const [likesCount, setLikesCount] = useState(0);
   const [hasLiked, setHasLiked] = useState(false);
+  const [viewsCount, setViewsCount] = useState(0);
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [activeReaders, setActiveReaders] = useState(1);
+  const [isFollowingAuthor, setIsFollowingAuthor] = useState(false);
+  const [authorFollowersCount, setAuthorFollowersCount] = useState(0);
+  const [isFollowLoading, setIsFollowLoading] = useState(false);
   const [isLiking, setIsLiking] = useState(false);
   const [isBookmarking, setIsBookmarking] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
@@ -89,14 +98,27 @@ const PostDetail = () => {
           setPost(data);
           const initialLikes = data.likes || [];
           setLikesCount(initialLikes.length);
+          setViewsCount(data.views || 0);
+          setIsFollowingAuthor(Boolean(data.author?.isFollowing));
+          setAuthorFollowersCount(data.author?.followersCount || 0);
+
           if (user?._id) {
             setHasLiked(
               initialLikes.some(
-                (likeId) => (likeId._id ? likeId._id.toString() : likeId.toString()) === user._id.toString()
+                (likeId) =>
+                  (likeId._id ? likeId._id.toString() : likeId.toString()) === user._id.toString()
               )
             );
           }
         }
+
+        // Fetch related articles non-blockingly
+        api
+          .get(`/posts/${slug}/related`)
+          .then((res) => {
+            if (isMounted) setRelatedPosts(res.data || []);
+          })
+          .catch(() => {});
       } catch (err) {
         if (isMounted) {
           setError(
@@ -133,7 +155,7 @@ const PostDetail = () => {
     }
   }, [user?._id, post?._id, status]);
 
-  // Real-time socket: active readers and likes
+  // Real-time socket: active readers, views, and likes
   useEffect(() => {
     if (!socket || !post?._id) return;
 
@@ -154,13 +176,21 @@ const PostDetail = () => {
       }
     };
 
+    const handlePostViewed = ({ postId, views }) => {
+      if (postId === post._id) {
+        setViewsCount(views);
+      }
+    };
+
     socket.on('readers:count', handleReadersCount);
     socket.on('post:liked', handlePostLiked);
+    socket.on('post:viewed', handlePostViewed);
 
     return () => {
       socket.emit('post:leave', post._id);
       socket.off('readers:count', handleReadersCount);
       socket.off('post:liked', handlePostLiked);
+      socket.off('post:viewed', handlePostViewed);
     };
   }, [socket, post?._id, user]);
 
@@ -202,11 +232,37 @@ const PostDetail = () => {
     try {
       const { data } = await api.post(`/posts/${post._id}/bookmark`);
       setIsBookmarked(data.isBookmarked);
-      toast.success(data.isBookmarked ? 'Article added to your reading list!' : 'Article removed from bookmarks');
+      toast.success(
+        data.isBookmarked ? 'Article added to your reading list!' : 'Article removed from bookmarks'
+      );
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to update bookmark');
     } finally {
       setIsBookmarking(false);
+    }
+  };
+
+  const handleToggleFollow = async () => {
+    if (status !== 'authenticated') {
+      toast.error('Please log in to follow authors');
+      return;
+    }
+    if (!post?.author?._id || isFollowLoading) return;
+
+    setIsFollowLoading(true);
+    try {
+      const { data } = await api.post(`/users/${post.author._id}/follow`);
+      setIsFollowingAuthor(data.isFollowing);
+      setAuthorFollowersCount(data.followersCount);
+      toast.success(
+        data.isFollowing
+          ? `Following ${post.author.name}`
+          : `Unfollowed ${post.author.name}`
+      );
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update follow status');
+    } finally {
+      setIsFollowLoading(false);
     }
   };
 
@@ -307,27 +363,59 @@ const PostDetail = () => {
 
         {/* Header */}
         <header className="post-detail-header">
+          {post.series && (
+            <div className="post-detail-series-pill">
+              <Layers size={14} className="icon-mr" />
+              <span>Series: {post.series}</span>
+            </div>
+          )}
+
           <h1 className="post-detail-title">{post.title}</h1>
 
           {/* Author & Metadata row */}
           <div className="post-detail-meta-bar">
-            <Link to={`/profile/${author._id || ''}`} className="post-detail-author">
-              {author.avatarUrl ? (
-                <img
-                  src={author.avatarUrl}
-                  alt={author.name}
-                  className="post-detail-avatar-img"
-                />
-              ) : (
-                <div className="post-detail-avatar-placeholder">
-                  {(author.name || 'A').charAt(0).toUpperCase()}
+            <div className="post-detail-author-group">
+              <Link to={`/profile/${author._id || ''}`} className="post-detail-author">
+                {author.avatarUrl ? (
+                  <img
+                    src={author.avatarUrl}
+                    alt={author.name}
+                    className="post-detail-avatar-img"
+                  />
+                ) : (
+                  <div className="post-detail-avatar-placeholder">
+                    {(author.name || 'A').charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div className="post-detail-author-info">
+                  <span className="post-detail-author-name">{author.name}</span>
+                  {author.bio && <span className="post-detail-author-bio">{author.bio}</span>}
                 </div>
+              </Link>
+
+              {!isOwner && author._id && (
+                <button
+                  type="button"
+                  onClick={handleToggleFollow}
+                  disabled={isFollowLoading}
+                  className={`btn btn-sm follow-author-btn ${
+                    isFollowingAuthor ? 'btn-secondary following' : 'btn-primary'
+                  }`}
+                >
+                  {isFollowingAuthor ? (
+                    <>
+                      <UserCheck size={14} className="icon-mr" />
+                      Following
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus size={14} className="icon-mr" />
+                      Follow
+                    </>
+                  )}
+                </button>
               )}
-              <div className="post-detail-author-info">
-                <span className="post-detail-author-name">{author.name}</span>
-                {author.bio && <span className="post-detail-author-bio">{author.bio}</span>}
-              </div>
-            </Link>
+            </div>
 
             <div className="post-detail-stats">
               <span className="meta-stat">
@@ -337,6 +425,10 @@ const PostDetail = () => {
               <span className="meta-stat">
                 <Clock size={14} className="icon-mr" />
                 {readingTime}
+              </span>
+              <span className="meta-stat" title="Total views">
+                <Eye size={14} className="icon-mr" />
+                {viewsCount} {viewsCount === 1 ? 'view' : 'views'}
               </span>
             </div>
 
@@ -427,7 +519,26 @@ const PostDetail = () => {
               )}
             </div>
             <div className="author-card-details">
-              <h3 className="author-card-name">Written by {author.name}</h3>
+              <div className="author-card-top-row">
+                <div>
+                  <h3 className="author-card-name">Written by {author.name}</h3>
+                  <span className="author-followers-hint">
+                    {authorFollowersCount} {authorFollowersCount === 1 ? 'follower' : 'followers'}
+                  </span>
+                </div>
+                {!isOwner && author._id && (
+                  <button
+                    type="button"
+                    onClick={handleToggleFollow}
+                    disabled={isFollowLoading}
+                    className={`btn btn-sm ${
+                      isFollowingAuthor ? 'btn-secondary' : 'btn-primary'
+                    }`}
+                  >
+                    {isFollowingAuthor ? 'Following' : 'Follow'}
+                  </button>
+                )}
+              </div>
               {author.bio && <p className="author-card-bio">{author.bio}</p>}
               <Link to={`/profile/${author._id || ''}`} className="author-card-link">
                 View all articles by {author.name} &rarr;
@@ -436,8 +547,20 @@ const PostDetail = () => {
           </section>
         )}
 
-        {/* Real-time Comments & Discussion Section with Typing Indicator */}
+        {/* Real-time Comments & Discussion Section with Nested Replies & Likes */}
         <CommentSection postId={post._id} postAuthorId={author._id} />
+
+        {/* Related Articles Section */}
+        {relatedPosts.length > 0 && (
+          <section className="related-posts-section">
+            <h3 className="related-posts-heading">More Related Engineering Articles</h3>
+            <div className="related-posts-grid">
+              {relatedPosts.map((rp) => (
+                <PostCard key={rp._id} post={rp} />
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Delete Confirmation Modal */}
         <ConfirmModal

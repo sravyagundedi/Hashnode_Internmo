@@ -75,19 +75,31 @@ export const SocketProvider = ({ children }) => {
 
       const senderName = notification.sender?.name || 'Someone';
       const postTitle = notification.post?.title || 'your article';
+      const isFollow = notification.type === 'follow';
       const actionText =
-        notification.type === 'like' ? 'liked your article' : 'commented on';
+        notification.type === 'like'
+          ? 'liked your article'
+          : notification.type === 'reply'
+          ? 'replied to your comment on'
+          : isFollow
+          ? 'started following you'
+          : 'commented on';
 
       toast(
         (t) => (
           <div className="toast-notification-item">
             <p className="toast-notif-title">
-              <strong>{senderName}</strong> {actionText}{' '}
-              <em>"{postTitle.length > 30 ? postTitle.slice(0, 27) + '...' : postTitle}"</em>
+              <strong>{senderName}</strong> {actionText}
+              {!isFollow && (
+                <>
+                  {' '}
+                  <em>"{postTitle.length > 30 ? postTitle.slice(0, 27) + '...' : postTitle}"</em>
+                </>
+              )}
             </p>
           </div>
         ),
-        { icon: notification.type === 'like' ? '❤️' : '💬' }
+        { icon: notification.type === 'like' ? '❤️' : isFollow ? '👋' : '💬' }
       );
     };
 

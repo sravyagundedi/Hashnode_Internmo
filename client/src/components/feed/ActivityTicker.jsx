@@ -37,6 +37,7 @@ const getActivityIcon = (type) => {
     case 'comment_posted':
       return <MessageSquare size={13} className="text-success" />;
     case 'user_joined':
+    case 'user_followed':
       return <UserPlus size={13} className="text-info" />;
     case 'article_bookmarked':
       return <Bookmark size={13} className="text-warning" />;

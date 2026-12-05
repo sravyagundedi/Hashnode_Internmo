@@ -17,7 +17,10 @@ const notificationRoutes = require('./routes/notificationRoutes');
 const uploadRoutes = require('./routes/uploadRoutes');
 const chatRoutes = require('./routes/chatRoutes');
 const activityRoutes = require('./routes/activityRoutes');
-const { deleteCommentRoute } = require('./routes/commentRoutes');
+const {
+  deleteCommentRoute,
+  toggleLikeCommentRoute
+} = require('./routes/commentRoutes');
 const { protect } = require('./middleware/authMiddleware');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 
@@ -214,6 +217,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/activity', activityRoutes);
+app.post('/api/comments/:id/like', protect, toggleLikeCommentRoute);
 app.delete('/api/comments/:id', protect, deleteCommentRoute);
 
 // Health check endpoint

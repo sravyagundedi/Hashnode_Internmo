@@ -64,7 +64,17 @@ const postSchema = new mongoose.Schema(
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'
       }
-    ]
+    ],
+    views: {
+      type: Number,
+      default: 0
+    },
+    series: {
+      type: String,
+      trim: true,
+      maxlength: [80, 'Series name cannot exceed 80 characters'],
+      default: ''
+    }
   },
   {
     timestamps: true,

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { useSocket } from '../../hooks/useSocket';
+import CommandPalette from '../common/CommandPalette';
 import {
   Edit3,
   Moon,
@@ -17,7 +18,9 @@ import {
   Bell,
   Heart,
   MessageSquare,
-  Check
+  Search,
+  UserPlus,
+  CornerDownRight
 } from 'lucide-react';
 
 const Navbar = () => {
@@ -29,10 +32,23 @@ const Navbar = () => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light');
 
   const dropdownRef = useRef(null);
   const notifRef = useRef(null);
+
+  // Global Ctrl+K / Cmd+K shortcut for Command Palette
+  useEffect(() => {
+    const handleGlobalKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKey);
+    return () => window.removeEventListener('keydown', handleGlobalKey);
+  }, []);
 
   // Sync theme
   useEffect(() => {
@@ -110,6 +126,19 @@ const Navbar = () => {
 
         {/* Right Action Items */}
         <div className="navbar-actions">
+          {/* Global Command Palette Search Trigger */}
+          <button
+            type="button"
+            onClick={() => setCmdOpen(true)}
+            className="nav-cmd-trigger"
+            aria-label="Open global search"
+            title="Search articles, tags & developers (Ctrl+K)"
+          >
+            <Search size={15} />
+            <span className="nav-cmd-label desktop-only">Search...</span>
+            <kbd className="nav-cmd-kbd desktop-only">⌘K</kbd>
+          </button>
+
           {/* Theme Toggle Button */}
           <button
             onClick={toggleTheme}
@@ -161,35 +190,53 @@ const Navbar = () => {
                       {notifications.length === 0 ? (
                         <p className="empty-notif-msg">No notifications yet</p>
                       ) : (
-                        notifications.slice(0, 10).map((n) => (
-                          <Link
-                            key={n._id}
-                            to={`/post/${n.post?.slug || ''}`}
-                            onClick={() => markAsRead(n._id)}
-                            className={`notif-item ${!n.read ? 'unread' : ''}`}
-                          >
-                            <div className="notif-item-icon">
-                              {n.type === 'like' ? (
-                                <Heart size={16} className="notif-icon-like" />
-                              ) : (
-                                <MessageSquare size={16} className="notif-icon-comment" />
-                              )}
-                            </div>
-                            <div className="notif-item-content">
-                              <p className="notif-item-text">
-                                <strong>{n.sender?.name || 'Someone'}</strong>{' '}
-                                {n.type === 'like' ? 'liked' : 'commented on'}{' '}
-                                <span>"{n.post?.title || 'your article'}"</span>
-                              </p>
-                              <span className="notif-item-time">
-                                {new Date(n.createdAt).toLocaleDateString('en-US', {
-                                  month: 'short',
-                                  day: 'numeric'
-                                })}
-                              </span>
-                            </div>
-                          </Link>
-                        ))
+                        notifications.slice(0, 10).map((n) => {
+                          const targetLink =
+                            n.type === 'follow'
+                              ? `/profile/${n.sender?._id || ''}`
+                              : `/post/${n.post?.slug || ''}`;
+                          return (
+                            <Link
+                              key={n._id}
+                              to={targetLink}
+                              onClick={() => markAsRead(n._id)}
+                              className={`notif-item ${!n.read ? 'unread' : ''}`}
+                            >
+                              <div className="notif-item-icon">
+                                {n.type === 'like' ? (
+                                  <Heart size={16} className="notif-icon-like" />
+                                ) : n.type === 'follow' ? (
+                                  <UserPlus size={16} className="notif-icon-follow" />
+                                ) : n.type === 'reply' ? (
+                                  <CornerDownRight size={16} className="notif-icon-comment" />
+                                ) : (
+                                  <MessageSquare size={16} className="notif-icon-comment" />
+                                )}
+                              </div>
+                              <div className="notif-item-content">
+                                <p className="notif-item-text">
+                                  <strong>{n.sender?.name || 'Someone'}</strong>{' '}
+                                  {n.type === 'like'
+                                    ? 'liked'
+                                    : n.type === 'follow'
+                                    ? 'started following you'
+                                    : n.type === 'reply'
+                                    ? 'replied to you on'
+                                    : 'commented on'}{' '}
+                                  {n.type !== 'follow' && (
+                                    <span>"{n.post?.title || 'your article'}"</span>
+                                  )}
+                                </p>
+                                <span className="notif-item-time">
+                                  {new Date(n.createdAt).toLocaleDateString('en-US', {
+                                    month: 'short',
+                                    day: 'numeric'
+                                  })}
+                                </span>
+                              </div>
+                            </Link>
+                          );
+                        })
                       )}
                     </div>
                   </div>
@@ -337,6 +384,8 @@ const Navbar = () => {
           </nav>
         </div>
       )}
+
+      <CommandPalette isOpen={cmdOpen} onClose={() => setCmdOpen(false)} />
     </header>
   );
 };

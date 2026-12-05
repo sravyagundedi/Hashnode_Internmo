@@ -6,6 +6,7 @@ const activitySchema = new mongoose.Schema(
       type: String,
       enum: [
         'user_joined',
+        'user_followed',
         'article_published',
         'article_liked',
         'comment_posted',

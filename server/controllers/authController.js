@@ -85,6 +85,10 @@ const loginUser = async (req, res, next) => {
       email: user.email,
       bio: user.bio,
       avatarUrl: user.avatarUrl,
+      websiteUrl: user.websiteUrl || '',
+      githubUrl: user.githubUrl || '',
+      twitterUrl: user.twitterUrl || '',
+      techStack: user.techStack || [],
       token
     });
   } catch (error) {
@@ -103,6 +107,12 @@ const getMe = async (req, res, next) => {
       email: req.user.email,
       bio: req.user.bio,
       avatarUrl: req.user.avatarUrl,
+      websiteUrl: req.user.websiteUrl || '',
+      githubUrl: req.user.githubUrl || '',
+      twitterUrl: req.user.twitterUrl || '',
+      techStack: req.user.techStack || [],
+      followersCount: (req.user.followers || []).length,
+      followingCount: (req.user.following || []).length,
       createdAt: req.user.createdAt
     });
   } catch (error) {

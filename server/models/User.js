@@ -34,6 +34,40 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
+    websiteUrl: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    githubUrl: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    twitterUrl: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    techStack: [
+      {
+        type: String,
+        trim: true,
+        maxlength: 30
+      }
+    ],
+    followers: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+      }
+    ],
+    following: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+      }
+    ],
     bookmarks: [
       {
         type: mongoose.Schema.Types.ObjectId,
