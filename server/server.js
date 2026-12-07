@@ -1,6 +1,7 @@
 require('dotenv').config();
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -142,21 +143,26 @@ app.use((req, res, next) => {
   next();
 });
 
-// Security headers (configured to allow inline cross-origin images)
+// Security headers (configured to allow external cover/avatar images & React SPA bundle)
 app.use(
   helmet({
+    contentSecurityPolicy: false,
     crossOriginResourcePolicy: false
   })
 );
 
-// CORS configuration
+// CORS configuration (supports same-origin single-link deploy + local Vite dev)
 const allowedOrigins = [
   process.env.CLIENT_URL,
+  process.env.RENDER_EXTERNAL_URL,
+  process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null,
   'http://localhost:5174',
   'http://localhost:5173',
+  'http://localhost:5000',
   'http://localhost:3000',
   'http://127.0.0.1:5174',
-  'http://127.0.0.1:5173'
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:5000'
 ].filter(Boolean);
 
 app.use(
@@ -225,8 +231,23 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// Return JSON 404 for unknown API endpoints
+app.use('/api', notFound);
+
+// Serve built React SPA for single-link full-stack deployment
+const clientDistPath = path.join(__dirname, '..', 'client', 'dist');
+const clientIndexHtml = path.join(clientDistPath, 'index.html');
+
+if (process.env.NODE_ENV !== 'test' && fs.existsSync(clientIndexHtml)) {
+  app.use(express.static(clientDistPath));
+  app.get('*', (req, res) => {
+    res.sendFile(clientIndexHtml);
+  });
+} else {
+  app.use(notFound);
+}
+
 // Centralized error handling
-app.use(notFound);
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;

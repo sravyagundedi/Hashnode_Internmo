@@ -1,7 +1,6 @@
 const mongoose = require('mongoose');
 const path = require('path');
 const fs = require('fs');
-const { MongoMemoryServer } = require('mongodb-memory-server');
 
 let mongodInstance = null;
 
@@ -13,7 +12,7 @@ const connectDB = async () => {
     if (mongoUri && process.env.USE_MEMORY_DB !== 'true') {
       try {
         const conn = await mongoose.connect(mongoUri, {
-          serverSelectionTimeoutMS: 3000
+          serverSelectionTimeoutMS: 5000
         });
         console.log(`MongoDB Connected: ${conn.connection.host}`);
         return conn;
@@ -23,7 +22,8 @@ const connectDB = async () => {
       }
     }
 
-    // 2. Persistent local database engine on disk
+    // 2. Persistent local database engine on disk (lazy-loaded so production deployments with MONGO_URI don't require it)
+    const { MongoMemoryServer } = require('mongodb-memory-server');
     const dbPath = path.join(__dirname, '..', 'data', 'db');
     if (!fs.existsSync(dbPath)) {
       fs.mkdirSync(dbPath, { recursive: true });

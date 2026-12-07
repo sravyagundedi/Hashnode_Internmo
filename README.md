@@ -196,9 +196,11 @@ CLIENT_URL=http://localhost:5174
 ```
 
 **Client (`client/.env`)**:
+Leave `VITE_API_URL` unset when deploying as a single link or using the Vite dev proxy (the client defaults to relative `/api` and same-origin Socket.IO):
 ```env
-VITE_API_URL=http://localhost:5000/api
-VITE_SOCKET_URL=http://localhost:5000
+# Only needed if frontend and backend are hosted on separate domains:
+# VITE_API_URL=https://your-backend.onrender.com/api
+# VITE_SOCKET_URL=https://your-backend.onrender.com
 ```
 
 ### Step 3: Seed Initial Data
@@ -207,15 +209,42 @@ npm run seed
 ```
 
 ### Step 4: Start the Application
+**Development Mode (Hot Reload):**
 ```bash
 # Terminal 1: Start Backend API + Socket.IO Server (runs on http://localhost:5000)
 npm run dev:server
 
-# Terminal 2: Start Frontend Client (runs on http://localhost:5174)
+# Terminal 2: Start Frontend Client with API/Socket proxy (runs on http://localhost:5174)
 npm run dev:client
 ```
 
-Open your browser at **[http://localhost:5174](http://localhost:5174)**!
+**Single-Link Mode (Full-Stack served at one URL — `http://localhost:5000`):**
+```bash
+npm run preview:single
+```
+Open your browser at **[http://localhost:5000](http://localhost:5000)**!
+
+---
+
+## 5.1 Single-Link Cloud Deployment (Render, Railway, Fly.io, Docker)
+
+Because Express serves the built React SPA (`client/dist`), `/api/*`, `/uploads/*`, and `/socket.io/*` from the **same origin**, the entire MERN + Socket.IO platform deploys at **one single URL** with zero CORS configuration required:
+
+- **Option A — Render (One-Click Blueprint using `render.yaml`)**:
+  1. Connect your repository in Render (**New -> Blueprint**), which reads `render.yaml` (`buildCommand: npm run build`, `startCommand: npm start`).
+  2. Set `MONGO_URI` (e.g., MongoDB Atlas connection string); `JWT_SECRET` is auto-generated.
+  3. Deploy — your entire frontend, REST API, and real-time WebSockets run on one URL (`https://hashnode-platform.onrender.com`).
+
+- **Option B — Railway / VPS / Any Node Host**:
+  - Build command: `npm run build`
+  - Start command: `npm start`
+  - Environment variables: `NODE_ENV=production`, `MONGO_URI=<atlas-uri>`, `JWT_SECRET=<secret>`
+
+- **Option C — Docker (`Dockerfile`)**:
+  ```bash
+  docker build -t hashnode-app .
+  docker run -p 5000:5000 -e MONGO_URI="<your-mongo-uri>" -e JWT_SECRET="<your-secret>" hashnode-app
+  ```
 
 ---
 
