@@ -12,18 +12,28 @@ const connectDB = async () => {
     if (mongoUri && process.env.USE_MEMORY_DB !== 'true') {
       try {
         const conn = await mongoose.connect(mongoUri, {
-          serverSelectionTimeoutMS: 5000
+          serverSelectionTimeoutMS: 15000
         });
         console.log(`MongoDB Connected: ${conn.connection.host}`);
         return conn;
       } catch (err) {
-        console.warn(`Could not connect to external MongoDB at ${mongoUri}: ${err.message}`);
+        console.error(`Could not connect to external MongoDB: ${err.message}`);
+        if (process.env.NODE_ENV === 'production') {
+          throw err;
+        }
         console.log('Falling back to local persistent database engine...');
       }
     }
 
-    // 2. Persistent local database engine on disk (lazy-loaded so production deployments with MONGO_URI don't require it)
-    const { MongoMemoryServer } = require('mongodb-memory-server');
+    // 2. Persistent local database engine on disk (development / local fallback)
+    let MongoMemoryServer;
+    try {
+      ({ MongoMemoryServer } = require('mongodb-memory-server'));
+    } catch {
+      throw new Error(
+        'MONGO_URI is required in production (or install devDependencies for local fallback).'
+      );
+    }
     const dbPath = path.join(__dirname, '..', 'data', 'db');
     if (!fs.existsSync(dbPath)) {
       fs.mkdirSync(dbPath, { recursive: true });
