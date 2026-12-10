@@ -314,3 +314,5 @@ Run the full integration test suite (42 tests across 4 test suites):
 npm test
 ```
 All tests run with zero external dependencies using in-memory MongoDB.
+
+Live Host URL: https://hashnode-internmo-drzi.onrender.com/
